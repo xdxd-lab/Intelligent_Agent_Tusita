@@ -1,0 +1,123 @@
+import type { Msg, Room } from '../worker/core'
+export type { Msg, Room }
+export const bots = ['milo', 'luna']
+export const names: Record<string, string> = { milo: 'Milo', luna: 'Luna', assistant: 'MCP 助理', you: '我', dot: 'Dot' }
+const timeFormat=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+const dayFormat=new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'numeric',day:'numeric'})
+export const clock = (t:number) => timeFormat.format(t)
+export const date = (t:number) => dayFormat.format(t)
+export const isRun = (m:Msg) => /^[a-f0-9-]{36}:\d+$/.test(m.event)
+export const speaker = (m:Msg) => names[m.author] || m.author
+export const isOnline = (via:string) => via === 'WebSocket' || via === 'HTTP'
+export type Connection = '連線中'|'WebSocket'|'HTTP'|'離線'
+export type Modal = 'shortcuts'|'new'|'preferences'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'
+export type Paper = 'plain'|'stars'|'squares'
+export type Prefs = {paper:Paper;theme:'system'|'light'|'dark'; size:'normal'|'large'; density:'normal'|'compact'; motion:'system'|'reduce'}
+export const defaults:Prefs={paper:'plain',theme:'system',size:'normal',density:'normal',motion:'system'}
+export type Notifier = (message:string,warning?:boolean)=>void
+
+export function roomError(label:string,rooms:Pick<Room,'label'>[]){
+  if(rooms.length>=35)return '房間數量已達上限（35 間），請使用現有聊天室。'
+  if(label.length>24)return '名稱最多 24 個字元，請縮短後再建立。'
+  if(label&&!label.trim())return '請輸入聊天室名稱。'
+  if(rooms.some(r=>r.label.toLowerCase()===label.trim().toLowerCase()))return '已有同名聊天室，請換個名稱。'
+  return ''
+}
+export function matchMessage(m:Msg, key:string) {
+  const k=key.trim().toLocaleLowerCase()
+  return !k || speaker(m).toLocaleLowerCase().includes(k) || m.body.toLocaleLowerCase().includes(k)
+}
+export function mergeMessages(before:Msg[],incoming:Msg[]){
+  if(!incoming.length)return before
+  if(!before.length || before[before.length-1].id<incoming[0].id)return before.concat(incoming)
+  if(incoming[incoming.length-1].id<before[0].id)return incoming.concat(before)
+  const ids=new Set(before.map(m=>m.id))
+  const fresh=incoming.filter(m=>!ids.has(m.id))
+  return fresh.length?before.concat(fresh).sort((a,b)=>a.id-b.id):before
+}
+export function lastRelay(messages:Msg[], room?:Room){
+  if(!room?.total||!room.steps)return []
+  const last=messages.findLast(isRun)
+  if(!last)return []
+  const id=last.event.split(':')[0]
+  const series=messages.filter(m=>m.event.startsWith(id+':'))
+  return series.length===room.steps && series[0].event.endsWith(':0') ? series : []
+}
+export function relayStats(series:Msg[]){
+  const intervals=series.slice(1).map((m,i)=>m.sent-series[i].sent)
+  const duration=intervals.reduce((a,b)=>a+b,0)
+  const average=intervals.length?Math.round(duration/intervals.length):null
+  return {average,duration,intervals}
+}
+export function stored(key:string){
+  try {return localStorage.getItem('botspace-'+key)} catch {return null}
+}
+export function persist(key:string,value:string){
+  try {localStorage.setItem('botspace-'+key,value);return true} catch {return false}
+}
+export async function copyText(value:string,notify:Notifier){
+  try{
+    await navigator.clipboard.writeText(value)
+    notify('已複製到剪貼簿')
+    return true
+  }catch{notify('無法使用剪貼簿，請選取文字後複製。',true);return false}
+}
+export async function api<T=unknown>(path:string,body?:object,signal?:AbortSignal):Promise<T>{
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  if(signal?.aborted)cancel()
+  signal?.addEventListener('abort',cancel)
+  const timeout=setTimeout(cancel,10000)
+  try{
+    const r=await fetch('/api/'+path,{
+      method:body?'POST':'GET',cache:'no-store',signal:controller.signal,
+      ...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})
+    })
+    if(!r.headers.get('content-type')?.includes('json'))throw Error('無法連線，請確認登入狀態並重新整理。')
+    const v=await r.json() as T & {error?:string}
+    if(!r.ok)throw Error(v.error||'暫時無法連線')
+    return v
+  }catch(e){
+    if(e instanceof TypeError||controller.signal.aborted)throw Error('連線中斷或逾時，請稍後重試。')
+    throw e
+  }finally{
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort',cancel)
+  }
+}
+export const historyPage=(room:string,before:number,signal?:AbortSignal)=>api<Msg[]>('history?room='+encodeURIComponent(room)+'&before='+before,undefined,signal)
+export function toTranscript(label:string,all:Msg[]){
+  return [label,'',...all.map(m=>'['+date(m.sent)+' '+clock(m.sent)+'] '+speaker(m)+'\n'+m.body+'\n')].join('\n')
+}
+export const asSeconds=(ms:number)=>Number((ms/1000).toFixed(2))+' 秒'
+
+// The chart uses a fixed 360 × 116 viewBox, with a ten-pixel horizontal inset.
+export function pingPoints(values:number[]){
+  const top=Math.max(1,...values)
+  return values.map((v,i)=>({
+    x:values.length===1?180:10+i*340/(values.length-1),
+    y:104-90*v/top
+  }))
+}
+export function sampleStats(values:number[]){
+  if(!values.length)return null
+  return {min:Math.min(...values),max:Math.max(...values),mean:Math.round(values.reduce((a,b)=>a+b,0)/values.length)}
+}
+
+// Quotes remain plain text for MCP and exported transcripts. Full-width mentions
+// keep a quoted @Dot from being mistaken for a new request to notify a subscriber.
+export type Quoted = {author:string;id:number;excerpt:string}
+export function quotedMessage(m:Msg):Quoted{
+  const line=m.body.replaceAll('@','＠').replace(/\s+/g,' ').trim()
+  const head=Array.from(line).slice(0,150).join('')
+  return {author:speaker(m),id:m.id,excerpt:head+(line===head?'':'…')}
+}
+export function withQuote(text:string,quote?:Quoted){
+  return quote?'「'+quote.author+' #'+quote.id+'：'+quote.excerpt+'」\n'+text:text
+}
+export function parseReply(m:Msg){
+  if(m.author!=='you')return null
+  const match=/^「(Milo|Luna|MCP 助理|我|Dot) #([0-9]+)：([^\n]+)」\n/.exec(m.body)
+  if(!match)return null
+  return {author:match[1],id:Number(match[2]),excerpt:match[3],text:m.body.slice(match[0].length)}
+}
