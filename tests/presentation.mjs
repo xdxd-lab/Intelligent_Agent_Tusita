@@ -1,0 +1,91 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
+  parseReply, pingPoints, quotedMessage, relayStats, roomError, sampleStats,
+  speaker, toTranscript, withQuote
+} from '../app/model.ts'
+
+const start=Date.parse('2026-12-12T15:59:59.000Z')
+const event='12345678-0000-0000-0000-123456789abc'
+const msg=(n,override={})=>({
+  id:2*n+1, author:n%2?'luna':'milo', body:'第 '+n+' 則', room:'lab', sent:start+n*500,
+  event:event+':'+n,...override
+})
+const batch=(n,count)=>Array.from({length:count},(_,i)=>msg(n+i))
+
+test('80 + 80 + 5 earlier messages keep order when other rooms consume IDs',()=>{
+  let seen=batch(85,80)
+  seen=mergeMessages(seen,batch(5,80))
+  seen=mergeMessages(seen,batch(0,5))
+  assert.deepEqual(seen,batch(0,165))
+  assert.equal(mergeMessages(seen,batch(85,80)),seen)
+  assert.equal(mergeMessages(seen,[]),seen)
+  const joined=mergeMessages(seen,batch(88,80))
+  assert.deepEqual(joined,batch(0,168))
+  assert.deepEqual(mergeMessages(joined,batch(168,2)),batch(0,170))
+})
+test('relay inspector ignores interleaved chat and previous runs',()=>{
+  const messages=[msg(0,{event:crypto.randomUUID()+':0'}),msg(0),msg(1,{event:'user:1'}),msg(1)]
+  const room={total:6,steps:2}
+  assert.deepEqual(lastRelay(messages,room),batch(0,2))
+  assert.deepEqual(lastRelay(messages.slice(2),room),[])
+  assert.deepEqual(lastRelay(messages,{...room,steps:0}),[])
+  assert.equal(isRun(msg(1,{event:'reply:7'})),false)
+})
+test('two messages form one interval, no fabricated measurement at the start',()=>{
+  assert.deepEqual(relayStats([msg(0)]),{average:null,duration:0,intervals:[]})
+  assert.deepEqual(relayStats(batch(0,2)),{average:500,duration:500,intervals:[500]})
+  const s=relayStats(batch(0,10))
+  assert.equal(s.intervals.length,9)
+  assert.equal(s.duration,4500)
+  assert.equal(asSeconds(s.duration),'4.5 秒')
+})
+test('search matches a speaker or body and treats punctuation literally',()=>{
+  assert.equal(matchMessage(msg(0),' MiLo '),true)
+  assert.equal(matchMessage(msg(0),'luNa'),false)
+  assert.equal(matchMessage(msg(4),'4 則'),true)
+  assert.equal(matchMessage(msg(0,{body:'[@Bot] 中文 👋'}),'[@bot]'),true)
+  assert.equal(matchMessage(msg(0),'.*'),false)
+  assert.equal(speaker(msg(0,{author:'assistant'})),'MCP 助理')
+})
+test('only connected transports show the online indicator',()=>{
+  for(const key of ['HTTP','WebSocket'])assert.equal(isOnline(key),true)
+  for(const key of ['離線','連線中',''])assert.equal(isOnline(key),false)
+})
+test('room validation matches the current server bounds before submit',()=>{
+  assert.match(roomError('  milo ',[{label:'Milo'}]),/同名/)
+  assert.match(roomError(' \t',[]),/輸入/)
+  assert.match(roomError('訊'.repeat(25),[]),/24/)
+  assert.equal(roomError('訊'.repeat(24),[]),'')
+  assert.match(roomError('新房間',Array(35).fill({label:'A'})),/35/)
+})
+test('mobile quote round trips without a second notification',()=>{
+  const quote=quotedMessage(msg(1,{body:'@Dot 你好\n\n@Milo ping'}))
+  const text='確認收到！\n謝謝'
+  const body=withQuote(text,quote)
+  assert.doesNotMatch(body,/@/)
+  assert.deepEqual(parseReply(msg(2,{body,author:'you'})),{...quote,text})
+  assert.equal(parseReply(msg(2,{body})),null)
+  assert.equal(withQuote(text),text)
+  assert.equal(quotedMessage(msg(1,{body:'星'.repeat(149)+'🚀✨'})).excerpt,'星'.repeat(149)+'🚀…')
+})
+test('plot keeps one point centered and a stable range for equal values',()=>{
+  assert.deepEqual(pingPoints([]),[])
+  assert.deepEqual(pingPoints([35]),[{x:180,y:14}])
+  assert.deepEqual(pingPoints([35,35]),[{x:10,y:14},{x:350,y:14}])
+  const points=pingPoints(Array.from({length:20},(_,i)=>45+i))
+  assert.equal(points.length,20)
+  assert.ok(points.every(p=>p.x>=10&&p.x<=350&&p.y>=14&&p.y<=104))
+  assert.equal(sampleStats([]),null)
+  assert.deepEqual(sampleStats([39,40,44,47]),{min:39,max:47,mean:43})
+})
+test('transcript includes the local calendar date, author and original newlines',()=>{
+  const s=msg(0,{body:'第一行\n第二行'})
+  const next=msg(2)
+  const t=toTranscript('跨日驗證',[s,next])
+  assert.ok(t.includes('['+date(start)+' '+clock(start)+'] Milo\n第一行\n第二行'))
+  assert.ok(t.includes('['+date(next.sent)+' '+clock(next.sent)+'] Milo'))
+  assert.ok(t.startsWith('跨日驗證\n\n'))
+  if(process.env.TZ==='Asia/Taipei')assert.notEqual(date(start),date(next.sent))
+})

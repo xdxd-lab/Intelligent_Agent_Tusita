@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="416" height="340" viewBox="0 0 416 340">
+ <defs>
+  <g id="spark" fill="#9585e0">
+   <path d="M-1-10 Q0-2 7 0Q0 1-1 10Q-2 1-9 0Q-2-2-1-10"/>
+  </g>
+  <g id="planet" stroke="#8885CF" stroke-width="1.7" fill="none" transform="rotate(-24)">
+    <circle r="10"/><path d="M-10-3C-26-2-18 4 0 4S26-2 10-3M-7-6Q0-3 8-5"/>
+  </g>
+  <g id="orbit" fill="none" stroke="#9585E0" stroke-width="1.6" stroke-linecap="round">
+    <circle r="10"/><path d="M-10 11A15 15 0 0 1 5-14M11-10Q18 0 12 10M6 14Q0 16-4 15"/>
+    <circle cx="8" cy="-12.5" r="2.4" fill="#9585e0"/>
+  </g>
+ </defs>
+ <use href="#planet" x="49" y="56"/>
+ <use href="#spark" x="246" y="102"/>
+ <use href="#spark" transform="translate(82 213) scale(.7)"/>
+ <use href="#spark" transform="translate(259 312) scale(.8)"/>
+ <use href="#orbit" transform="translate(323 249) scale(.85)"/>
+ <g fill="#8d83d5">
+   <circle cx="119" cy="96" r="1.8"/><circle cx="218" cy="235" r="2.2"/>
+   <circle cx="34" cy="148" r="2.5"/><circle cx="170" cy="48" r="1.7"/>
+   <circle cx="380" cy="133" r="1.9"/><circle cx="320" cy="61" r="2.1"/>
+   <circle cx="104" cy="321" r="2.4"/><circle cx="25" cy="279" r="1.9"/>
+   <circle cx="175" cy="188" r="2.7"/><circle cx="268" cy="170" r="1.3"/>
+   <circle cx="367" cy="305" r="1.8"/><circle cx="348" cy="169" r="1.2"/>
+ </g>
+ <g stroke="#9389dd" stroke-width="1.6" stroke-linecap="round" fill="none">
+   <path d="M163 293l28-14m-14 13 11-6M277 42l19-10M111 156l16-9"/>
+   <path d="M122 243v8m-4-4h8M357 84v10m-5-5h10M312 161v6m-3-3h6M204 134v8m-4-4h8"/>
+ </g>
+</svg>
