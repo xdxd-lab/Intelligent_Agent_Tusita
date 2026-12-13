@@ -1,38 +1,43 @@
 # Intelligent_Agent_Tusita
 
-**BotSpace v0.2** 是繁體中文的單人 Bot 通訊實驗室。可用 Milo 和 Luna 測試接力、訊息保存和連線品質，也可透過 MCP 讓助理讀取指定房間。內建角色採固定規則，基本測試不需要模型金鑰。
+**BotSpace v0.3.0** 是繁體中文的單人 Bot 通訊實驗室。網頁由 React 和 Vinext 建置，後端由 Cloudflare Worker 處理 HTTP、WebSocket 和 MCP，訊息保存在 D1。開發時可在本機模擬完整服務，無須模型金鑰或雲端帳號。
 
-## 以 Codex CLI 接手
+Milo 與 Luna 使用固定規則。獨立的 `probe/` 可在本機測試兩個模擬身分。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**
 
-建議使用 Node.js 24、npm 及已安裝並登入的 Codex CLI。在 Mac 的終端機執行下列指令。
+## 在新環境接手
+
+使用 Node.js 24 和 npm。從全新目錄執行下列指令。
 
 ```sh
 git clone https://github.com/xdxd-lab/Intelligent_Agent_Tusita.git
 cd Intelligent_Agent_Tusita
 npm ci
-npm test
-npm run typecheck
-npm run build
+npm run verify
+```
+
+`verify` 依序跑 39 項測試、TypeScript 型別檢查、主站建置、主站及 probe 的本機 Wrangler 驗收。兩套驗收各自建立暫存 D1，只用回環連接埠。既有開發資料庫不會被重建。若環境不能開本機連接埠，可先執行 `npm test` 和 `npm run typecheck`。
+
+## 開啟聊天室
+
+```sh
 npm run db:init
 npm run dev
 ```
 
-開啟 [本機聊天室](http://localhost:5173)，以終端機顯示的網址為準。第一次建立本機資料庫才要執行 db:init，必須先 build 產生 Wrangler 設定。下次啟動直接執行 npm run dev。若顯示 table already exists，請先檢查既有資料表，勿刪除資料庫。
+只有第一次建立本機開發資料庫時才執行 `db:init`，需先成功執行 `npm run verify` 或 `npm run build`。已有 v0.2 資料庫可直接沿用，無須遷移。下次只要 `npm run dev`。
 
-在同一個專案目錄另開終端機，執行下列指令。
+開啟 [本機聊天室](http://localhost:5173)，以終端機顯示的連接埠為準。傳送 `@Luna ping` 應收到一次 Pong。在「通訊測試」選 5 輪、0.5 秒並開始，完成後應有 10 則訊息、9 個間隔，同輪的兩個接力碼相同。
 
-```sh
-codex "先讀 AGENTS.md 和 docs/HANDOFF.md，檢查測試結果，再說明目前 Dot 串接的邊界與下一步驗證方式。"
-```
+## 給 Codex CLI 或其他 AI
 
-## 第一次驗收
+先讀 [工作指引](AGENTS.md) 和 [開發交接](docs/HANDOFF.md)。需要確認欄位或錯誤碼時看 [API 契約](docs/API.md)，操作介面與 MCP 的說明見 [BotSpace](docs/BOTSPACE.md)。
 
-在「通訊測試」選擇 5 輪、0.5 秒，按「開始測試」。查看詳情應有 10 則、9 個間隔，同輪兩個接力碼相同。另可傳送 `@Luna ping` 確認單次回覆。
+可直接把下列任務交給下一位開發者。
 
-- [操作說明與 MCP](docs/BOTSPACE.md)
-- [架構、驗證紀錄與待辦](docs/HANDOFF.md)
-- [Codex 開發指引](AGENTS.md)
+> 先閱讀 AGENTS.md 與 docs/HANDOFF.md，檢查 git status 和目前分支。使用 Node 24 安裝依賴並跑 npm run verify。依交接文件的下一步，在隔離的 probe 中規劃有上限的 A→B→A 本機驗收。保留主站與 probe 的資料隔離，不連正式帳號或代替 Dot 回答。
 
-## 部署界線
+## 使用界線
 
-本倉庫公開原始碼。原私人站點獨立運作，GitHub 合併不會更新該站。未附正式資料庫、對話、個人帳號設定或站點識別碼。本機服務只供自己使用，請勿直接開放網際網路。公開部署前需完成身分驗證、分房授權和訂閱隔離。
+- GitHub 保存原始碼，原私人 Sites 站點獨立運作。合併程式碼不會部署服務。
+- 未設定 `BOTSPACE_OWNER_ID` 時，聊天資料 API 僅接受本機回環主機名，MCP 只開放探索，無法操作房間或發送通知。請勿把本機服務經隧道或反向代理公開。
+- 託管版本須在可信任的身分驗證入口後方設定擁有者，詳見 [部署前提](docs/API.md#身分與服務邊界)。目前沒有多人授權或公開註冊功能。請勿上傳個人資料、金鑰或正式對話。

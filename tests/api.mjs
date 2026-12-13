@@ -1,0 +1,172 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {handleApi} from '../worker/api.ts'
+import {history, init, post, snapshot} from '../worker/core.ts'
+import {applySnapshot, prependHistory} from '../app/model.ts'
+import {roomDB} from './room-db.mjs'
+
+function fixture(t) {
+  const {db, sql} = roomDB(t)
+  const work = []
+  const ctx = {waitUntil:promise => work.push(promise)}
+  const request = (path, options={}) =>
+    handleApi(new Request('http://127.0.0.1'+path, options), {DB:db}, ctx)
+  const send = (path, data, headers={}) => request(path, {
+    method:'POST', headers:{'content-type':'application/json', ...headers}, body:JSON.stringify(data)
+  })
+  return {db, sql, request, send, work}
+}
+
+test('concurrent retries return the original HTTP receipt and schedule exactly one response', async t => {
+  const {db, send, work} = fixture(t)
+  const data = {room:'lab', key:'first-send', text:'@Luna ping'}
+  const responses = await Promise.all(Array.from({length:8}, () => send('/api/send', data)))
+  const receipts = await Promise.all(responses.map(r => r.json()))
+  assert.ok(responses.every(r => r.ok))
+  assert.equal(new Set(receipts.map(r => r.id)).size, 1)
+  assert.ok(Number.isSafeInteger(receipts[0].id))
+  assert.equal(receipts.filter(r => r.duplicate === false).length, 1)
+  assert.equal(receipts.filter(r => r.duplicate).length, 7)
+  assert.equal((await send('/api/send', {...data, text:'different'})).status, 409)
+  assert.equal((await send('/api/send', {...data, room:'lobby'})).status, 409)
+  assert.equal(work.length, 2)
+  await Promise.all(work)
+  assert.deepEqual((await history(db, 'lab')).map(m => m.author), ['luna','you','luna'])
+})
+
+test('HTTP state returns deltas, pins the upper bound and handles sparse IDs at the 80/81 boundary', async t => {
+  const {db, request} = fixture(t)
+  const initial = await (await request('/api/state?room=lab')).json()
+  const start = initial.messages.at(-1).id
+  const feed = applySnapshot({id:'lab', loaded:false, items:[], older:false}, initial)
+  const read = async () => (await request('/api/state?room=lab&after='+start)).json()
+  assert.deepEqual((await read()).messages, [])
+  for (let i=0; i<80; i++) {
+    await post(db, 'lab', 'you', String(i), 'sample:'+i)
+    await post(db, 'ideas', 'you', 'other', 'other:'+i)
+    if (!i) assert.equal((await read()).messages.length, 1)
+  }
+  const full = await read()
+  assert.equal(full.truncated, false)
+  assert.equal(full.messages.length, 80)
+  const merged = applySnapshot(feed, full)
+  assert.equal(merged.items.length, 81)
+  assert.equal(merged.older, false)
+  await post(db, 'lab', 'you', '80', 'sample:80')
+  const gap = await read()
+  assert.equal(gap.truncated, true)
+  assert.equal(gap.messages[0].body, '1')
+  assert.equal(gap.messages.at(-1).id, gap.rooms.find(r => r.id === 'lab').latest)
+  const reset = applySnapshot(feed, gap)
+  assert.equal(reset.items.length, 80)
+  assert.equal(reset.older, true)
+  assert.equal(prependHistory(reset, 'lab', start, []), reset)
+  const before = reset.items[0].id
+  const page = await (await request('/api/history?room=lab&before='+before)).json()
+  const complete = prependHistory(reset, 'lab', before, page)
+  assert.deepEqual(complete.items.map(m => m.id), (await history(db,'lab',undefined,100)).map(m => m.id))
+  assert.equal(complete.older, false)
+})
+
+test('a write between the room query and the message page appears on the next poll', async t => {
+  const {db} = fixture(t)
+  await init(db)
+  const original = db.prepare.bind(db)
+  let inserted
+  db.prepare = query => {
+    if (query.includes('id<=?') && !inserted) inserted = post(db,'lab','you','new','concurrent')
+    return original(query)
+  }
+  const first = await snapshot(db,'lab',0)
+  assert.equal(first.messages.length, 1)
+  const next = await snapshot(db,'lab',first.messages[0].id)
+  assert.deepEqual(next.messages, [await inserted])
+})
+
+test('invalid methods, payloads, MIME types, origins and cursors have distinct failure responses', async t => {
+  const {request, send, sql, work} = fixture(t)
+  const wrong = await request('/api/send')
+  assert.equal(wrong.status, 405)
+  assert.equal(wrong.headers.get('allow'), 'POST')
+  assert.equal((await request('/api/live')).status, 426)
+  assert.equal((await request('/api/missing')).status, 404)
+  assert.equal((await send('/api/send', {}, {origin:'https://other.invalid'})).status, 403)
+  assert.equal((await send('/api/send', {}, {'content-type':'text/application/json'})).status, 415)
+  for (const x of ['-1','1.5','1e10','9007199254740992','NaN','']) {
+    assert.equal((await request('/api/state?after='+x)).status, 400)
+    assert.equal((await request('/api/history?before='+x)).status, 400)
+  }
+  assert.equal((await request('/api/history?before=0')).status, 400)
+  assert.equal((await send('/api/start', {room:'lab', count:500, delay:500})).status, 400)
+  assert.equal((await send('/api/start', {room:'milo', count:1, delay:500})).status, 400)
+  assert.equal((await send('/api/send', {room:'nonexistent', text:'lost', key:'x'})).status, 404)
+  assert.equal((await send('/api/send', {room:null, text:'lost', key:'x'})).status, 400)
+  for (const body of ['[1]', 'null', '{', new Uint8Array([0xff])]) {
+    assert.equal((await request('/api/send', {method:'POST', headers:{'content-type':'application/json'}, body})).status, 400)
+  }
+  assert.equal(work.length, 0)
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM messages WHERE author='you'").get().n, 0)
+})
+
+test('chunked requests exceeding the byte limit are cancelled before the next chunk', async t => {
+  const {request} = fixture(t)
+  let cancelled = false
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('訊'.repeat(8001))) },
+    cancel() { cancelled = true }
+  })
+  const response = await request('/api/send', {method:'POST', headers:{'content-type':'application/json'}, body, duplex:'half'})
+  assert.equal(response.status, 413)
+  assert.equal(cancelled, true)
+})
+
+test('room limits include the five built-in rooms and case-insensitive ASCII duplicates', async t => {
+  const {send} = fixture(t)
+  assert.equal((await send('/api/rooms',{label:' milo '})).status, 409)
+  for (let i=0; i<30; i++) assert.equal((await send('/api/rooms',{label:'room '+i})).status, 200)
+  assert.equal((await send('/api/rooms',{label:'overflow'})).status, 409)
+})
+
+test('an old tab cannot stop a different relay and two starts cannot overlap', async t => {
+  const {send, work, db} = fixture(t)
+  const config = {room:'lab', count:3, delay:500}
+  const {run} = await (await send('/api/start', config)).json()
+  assert.ok(run)
+  assert.equal((await send('/api/start', config)).status, 409)
+  assert.equal((await send('/api/stop', {room:'lab', run:'stale'})).status, 409)
+  assert.equal((await send('/api/stop', {room:'lab', run})).status, 200)
+  await Promise.all(work)
+  const state = await snapshot(db, 'lab', 0)
+  assert.equal(state.rooms.find(r => r.id === 'lab').steps, 1)
+  assert.equal(state.messages.filter(m => m.event.startsWith(run+':')).length, 1)
+})
+
+test('MCP discovery is public but data access defaults to disabled even with a supplied header', async t => {
+  const {send, sql} = fixture(t)
+  const rpc = method => send('/mcp',{jsonrpc:'2.0', id:1, method, params:{name:'list_rooms'}},
+    {'oai-authenticated-user-id':'demo'})
+  assert.equal((await (await rpc('tools/list')).json()).result.tools.length, 3)
+  for (const method of ['tools/call','events/subscribe','events/unsubscribe']) {
+    const response = await rpc(method)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.equal((await response.json()).error.code, -32001)
+  }
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM rooms').get().n, 0)
+})
+
+test('hosted HTTP and WebSocket routes enforce the configured owner before touching D1', async t => {
+  const {db,sql} = roomDB(t)
+  const get = (path, owner, who='') => handleApi(
+    new Request('https://site.invalid'+path,{headers:{'oai-authenticated-user-id':who}}),
+    {DB:db,BOTSPACE_OWNER_ID:owner}, {waitUntil:()=>{}}
+  )
+  for (const path of ['/api/state','/api/live','/api/history']) {
+    assert.equal((await get(path,undefined,'demo')).status, 403)
+    assert.equal((await get(path,'demo')).status, 403)
+    assert.equal((await get(path,'demo','other')).status, 403)
+  }
+  assert.equal(sql.prepare('SELECT count(*) n FROM rooms').get().n, 0)
+  const state = await (await get('/api/state','demo','demo')).json()
+  assert.equal(state.mcpConfigured,true)
+  assert.equal(state.rooms.length,5)
+})

@@ -1,3 +1,4 @@
+import { mentionsDot } from '../lib/mentions'
 import {useEffect, useRef, useState, useLayoutEffect, type KeyboardEvent, type MutableRefObject} from 'react'
 import {AtSign, Smile, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
 import { api, bots, isOnline, isRun, names, quotedMessage, withQuote, type Msg, type Quoted, type Notifier } from './model'
@@ -42,7 +43,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
   const hasResult=!!space.selected?.steps&&!!latest&&isRun(latest)&&!space.running
   const matches=popup==='auto'?text.slice(0,cursor).match(mentionPattern):null
   const choices=who.filter(b=>b.startsWith(matches?.[1].toLowerCase()||''))
-  const hasDot=/@dot\b/i.test(text)
+  const hasDot=mentionsDot(text)
   const blocked=hasDot&&!space.selected?.subs
   useLayoutEffect(()=>{
     current.current=id

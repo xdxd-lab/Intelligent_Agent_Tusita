@@ -1,0 +1,137 @@
+import {direct, history, init, relay, reply, sendOnce, snapshot} from './core.ts'
+import {clean, cursor, InputError, readObject, record, roomId} from './input.ts'
+import {rpc} from './mcp.ts'
+import {notify} from './webhooks.ts'
+
+const json = (value:unknown, status=200, headers:Record<string,string>={}) =>
+  Response.json(value, {status, headers:{'Cache-Control':'no-store', ...headers}})
+
+const methods = new Map([
+  ['/api/ping', 'GET'], ['/api/live', 'GET'], ['/api/state', 'GET'], ['/api/history', 'GET'],
+  ['/api/rooms', 'POST'], ['/api/send', 'POST'], ['/api/start', 'POST'], ['/api/stop', 'POST'],
+  ['/mcp', 'POST']
+])
+
+function live(request:Request, db:D1Database, owner?:string) {
+  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+    return json({error:'需要 WebSocket 連線'}, 426, {Upgrade:'websocket'})
+  }
+  const [client, server] = Object.values(new WebSocketPair())
+  server.accept()
+  let busy = false
+  server.addEventListener('message', async e => {
+    if (typeof e.data !== 'string' || e.data.length > 256) {
+      server.close(1008, 'invalid request')
+      return
+    }
+    if (busy) return
+    busy = true
+    try {
+      const query: unknown = JSON.parse(e.data)
+      if (!record(query)) throw new InputError('格式錯誤')
+      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner)
+      if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(state))
+    } catch (error) {
+      if (error instanceof InputError || error instanceof SyntaxError) server.close(1008, 'invalid request')
+      else server.close(1011, 'retry')
+    } finally {
+      busy = false
+    }
+  })
+  return new Response(null, {status:101, webSocket:client})
+}
+
+async function createRoom(db:D1Database, label:string) {
+  const room = crypto.randomUUID()
+  // The capacity and duplicate checks must be in the write, even with two tabs open.
+  const saved = await db.prepare(`
+    INSERT INTO rooms(id,label,created)
+    SELECT ?,?,? WHERE (SELECT count(*) FROM rooms)<35
+      AND NOT EXISTS (SELECT 1 FROM rooms WHERE label=? COLLATE NOCASE)
+  `).bind(room, label, Date.now(), label).run()
+  if (!saved.meta.changes) throw new InputError('名稱重複或房間已滿', 409)
+  return json({room})
+}
+
+type Background = Pick<ExecutionContext, 'waitUntil'>
+
+async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string) {
+  await init(db)
+  if (path === '/api/rooms') return createRoom(db, clean(data.label, 24))
+  if (!await db.prepare('SELECT 1 FROM rooms WHERE id=?').bind(id).first()) {
+    throw new InputError('找不到房間', 404)
+  }
+  if (path === '/api/send') {
+    const {message, duplicate} = await sendOnce(db, id, 'you', data.text, 'user:'+clean(data.key, 80))
+    if (!duplicate) {
+      ctx.waitUntil(notify(db, message, owner))
+      ctx.waitUntil(reply(db, message))
+    }
+    return json({id:message.id, duplicate})
+  }
+  if (direct(id)) throw new InputError('私訊房間不支援接力')
+  if (path === '/api/stop') {
+    // Legacy clients omit run. Updated clients only stop the run they observed.
+    const expected = data.run === undefined ? null : clean(data.run, 64)
+    const stopped = await db.prepare(`
+      UPDATE rooms SET run='',until_at=0 WHERE id=? AND (? IS NULL OR run=?)
+    `).bind(id, expected, expected).run()
+    if (!stopped.meta.changes) throw new InputError('接力已變更，請重新確認', 409)
+    return json({ok:true})
+  }
+  const {count, delay} = data
+  if (typeof count !== 'number' || ![1,3,5].includes(count) ||
+      typeof delay !== 'number' || ![500,1000,2000].includes(delay)) {
+    throw new InputError('請選擇有效的接力輪數與間隔')
+  }
+  const run = crypto.randomUUID()
+  const now = Date.now()
+  const started = await db.prepare(`
+    UPDATE rooms SET run=?,until_at=?,steps=0,total=? WHERE id=? AND until_at<=?
+  `).bind(run, now+10000, count*2, id, now).run()
+  if (!started.meta.changes) throw new InputError('這個房間已有測試進行中', 409)
+  ctx.waitUntil(relay(db, id, run, count, delay))
+  return json({run})
+}
+
+export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Background):Promise<Response> {
+  const {pathname:path, origin, hostname, searchParams:params} = new URL(request.url)
+  const method = methods.get(path)
+  if (!method) return json({error:'找不到服務'}, 404)
+  if (request.method !== method) return json({error:'請求方法錯誤'}, 405, {Allow:method})
+  const source = request.headers.get('origin')
+  if (source !== null && source !== origin) return json({error:'來源不符'}, 403)
+  const db = env.DB
+  const owner = env.BOTSPACE_OWNER_ID
+  // Host checks keep a fresh checkout local. They do not authenticate a public caller.
+  // A hosted install also needs a trusted reverse proxy that overwrites the identity header.
+  if (path !== '/mcp' && path !== '/api/ping') {
+    if (owner) {
+      if (request.headers.get('oai-authenticated-user-id') !== owner) return json({error:'需要網站擁有者身分'}, 403)
+    } else if (!['localhost','127.0.0.1','[::1]'].includes(hostname)) {
+      return json({error:'此環境尚未設定網站擁有者'}, 403)
+    }
+  }
+  try {
+    if (path === '/api/ping') return json({now:Date.now()})
+    if (path === '/api/live') return live(request, db, owner)
+    if (method === 'POST') {
+      const data = await readObject(request)
+      if (path === '/mcp') return await rpc(db, request, data, owner)
+      const id = roomId(data.room === undefined ? params.get('room') ?? 'lobby' : data.room)
+      return await write(db, ctx, path, data, id, owner)
+    }
+    const id = roomId(params.get('room') ?? 'lobby')
+    if (path === '/api/state') {
+      const after = cursor(params.get('after') ?? 0)
+      if (!params.has('after')) await init(db)
+      return json(await snapshot(db, id, after, owner))
+    }
+    const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
+    return json(await history(db, id, before))
+  } catch (error) {
+    if (error instanceof InputError) return json({error:error.message}, error.status)
+    console.error('BotSpace request failed', path)
+    return json({error:'服務暫時無法使用，請稍後重試。'}, 503)
+  }
+}

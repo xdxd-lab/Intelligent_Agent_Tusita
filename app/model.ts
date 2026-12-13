@@ -35,6 +35,29 @@ export function mergeMessages(before:Msg[],incoming:Msg[]){
   const fresh=incoming.filter(m=>!ids.has(m.id))
   return fresh.length?before.concat(fresh).sort((a,b)=>a.id-b.id):before
 }
+export type Feed = {id:string; loaded:boolean; items:Msg[]; older:boolean}
+export type Snapshot = {rooms:Room[]; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+
+export function applySnapshot(old:Feed, update:Snapshot):Feed {
+  const {room, messages} = update
+  if (!messages.length && old.loaded && old.id === room) return old
+  const last = old.items.at(-1)?.id ?? 0
+  // A pre-upgrade Worker has no truncation flag. Keep its conservative full-page fallback.
+  const truncated = update.truncated ?? messages.length >= 80
+  const reset = old.id !== room || !last || (truncated && messages[0]?.id > last)
+  return {
+    id:room, loaded:true,
+    items:mergeMessages(reset ? [] : old.items, messages),
+    older:reset ? truncated : old.older
+  }
+}
+
+export function prependHistory(old:Feed, room:string, before:number, page:Msg[]):Feed {
+  // A room switch or gap reset invalidates the boundary of a pending history request.
+  if (old.id !== room || old.items[0]?.id !== before) return old
+  return {...old, items:mergeMessages(old.items, page), older:page.length === 80}
+}
+
 export function lastRelay(messages:Msg[], room?:Room){
   if(!room?.total||!room.steps)return []
   const last=messages.findLast(isRun)

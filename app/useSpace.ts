@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { api,historyPage,mergeMessages,persist,stored,type Room,type Msg,type Connection,type Notifier } from './model'
-type Snapshot={rooms:Room[],room:string,now:number,messages:Msg[]}
-type Feed={id:string;loaded:boolean;items:Msg[];older:boolean}
+import { api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
 const fresh=(id:string):Feed=>({id,loaded:false,items:[],older:false})
 const none:Msg[]=[]
 export function useSpace(id:string,notify:Notifier){
@@ -10,6 +8,7 @@ export function useSpace(id:string,notify:Notifier){
   const [seen,setSeen]=useState<Record<string,number>>({})
   const [now,setNow]=useState(0)
   const [transport,setTransport]=useState<Connection>('連線中')
+  const [mcpConfigured,setMcpConfigured]=useState(false)
   const [paging,setPaging]=useState(false)
   const refresh=useRef(()=>{})
   const abort=useRef<AbortController|null>(null)
@@ -62,18 +61,11 @@ export function useSpace(id:string,notify:Notifier){
       opened=true
       setTransport(socket?.readyState===1?'WebSocket':'HTTP')
       setNow(v.now)
+      setMcpConfigured(v.mcpConfigured===true)
       setRooms(prev=>JSON.stringify(prev)===JSON.stringify(v.rooms)?prev:v.rooms)
       active=v.rooms.some(r=>r.until_at>v.now)
-      const initial=last===0
-      // When a background tab missed more than one page, offer the full history again.
-      const gap=!initial&&v.messages.length===80&&v.messages[0].id>last
       last=newest
-      setFeed(old=>{
-        if(!v.messages.length&&old.loaded&&old.id===id)return old
-        const reset=old.id!==id||gap
-        return {id,loaded:true,items:mergeMessages(reset?[]:old.items,v.messages),
-          older:initial||reset?v.messages.length>=80:old.older}
-      })
+      setFeed(old=>applySnapshot(old,v))
     }
     const connect=()=>{
       if(disposed||socket||document.hidden||!opened||Date.now()<reopenAt)return
@@ -155,11 +147,11 @@ export function useSpace(id:string,notify:Notifier){
     setPaging(true)
     try{
       const page=await historyPage(id,log[0].id,signal)
-      if(!signal.aborted)setFeed(prev=>prev.id!==id?prev:{...prev,items:mergeMessages(prev.items,page),older:page.length===80})
+      if(!signal.aborted)setFeed(prev=>prependHistory(prev,id,log[0].id,page))
     }catch(e){if(!signal.aborted)notify((e as Error).message,true)}
     finally{if(!signal.aborted)setPaging(false)}
   }
-  return {log,rooms,selected,now,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
+  return {log,rooms,selected,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
 }
 export type Space=ReturnType<typeof useSpace>
 

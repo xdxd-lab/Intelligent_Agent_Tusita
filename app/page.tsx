@@ -151,7 +151,8 @@ export default function Page(){
     if(working||!online)return
     setWorking(true)
     try{
-      await api(running?'stop':'start',{room:id,...tuning})
+      if(running)await api('stop',{room:id,run:selected?.run})
+      else await api('start',{room:id,...tuning})
       if(current.current!==id)return
       setSearch(false)
       if(running)notify('測試已停止')
