@@ -1,6 +1,8 @@
 import {createAuthenticator, type IdentityConfig} from './auth.ts'
 
-type Env = IdentityConfig & {PROBE_DB: D1Database}
+import {catalog, subscription, type EventEnv} from './events.ts'
+
+type Env = IdentityConfig & EventEnv
 type Message = {id:number; actor:string; code:string}
 
 const room = {room_id:{type:'string', const:'probe'}}
@@ -17,7 +19,7 @@ const tools = [
     inputSchema:schema(fields), annotations:{readOnlyHint:false, destructiveHint:false, idempotentHint:true}}
 ]
 const versions = ['2025-11-25','2025-06-18','2025-03-26']
-const info = {serverInfo:{name:'local-probe', version:'0.1.0'}, capabilities:{tools:{}}}
+const info = {serverInfo:{name:'local-probe', version:'0.1.0'}, capabilities:{tools:{},events:{}}}
 const json = (body:unknown, status=200) => Response.json(body, {
   status, headers:{'Cache-Control':'no-store', ...(status === 401 ? {'WWW-Authenticate':'Bearer'} : {})}
 })
@@ -51,6 +53,12 @@ export function createProbe(env:Env) {
     switch (method) {
       case 'initialize':
         return ok({...info, protocolVersion:versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0]})
+      case 'events/list':
+        return user.scopes.has('probe:read') ? ok(catalog(user.actor)) : denied(403)
+      case 'events/subscribe':
+      case 'events/unsubscribe':
+        if (!user.scopes.has('probe:read')) return denied(403)
+        return json({jsonrpc:'2.0',id,...await subscription(env,user.actor,params,method==='events/unsubscribe')})
       case 'ping': return ok({})
       case 'tools/list': return ok({tools})
       case 'tools/call': break
