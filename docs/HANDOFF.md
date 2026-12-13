@@ -2,6 +2,23 @@
 
 來源為私人 Sites 第 2 版，原始提交為 404c28d1d553af80106b97754cb87a8d4948b72e。GitHub 匯出版移除專案綁定與個人顯示名稱，更新 npm 套件名稱、版本和檢查指令。MCP 介面仍沿用 0.1.0。
 
+## 接手先讀
+
+1. [AGENTS.md](../AGENTS.md)：開發規則與安全界線。
+2. [README.md](../README.md)：安裝與本機啟動。
+3. 本文件，再看 [開發經驗](LESSONS.md)：目標、驗收定義、平台限制、缺口與下一步。
+4. [probe/README.md](../probe/README.md)：獨立測試服務的契約與限制。
+5. 需要操作聊天室時看 [BOTSPACE.md](BOTSPACE.md)。
+
+接著執行 `git status`，保留既有變更。
+
+## 現況
+
+- 目標是人啟動一次後兩個 dot 互相對話、免逐次核准。**尚未達成**，也未以任何原生 dot 實測。
+- BotSpace 主站只有網頁發送且正文含 `@Dot` 的真人訊息才會觸發通知流程，MCP 發言分不出是哪個助理。
+- `probe/` 是與主站隔離的本機測試服務。授權與事件只通過模擬測試，沒有正式傳輸層、授權端點，也未部署。
+- 沒有 CI。repo 使用 SHA-256 物件格式。
+
 ## 程式入口
 
 | 路徑 | 責任 |
@@ -15,17 +32,40 @@
 | worker/mcp.ts | MCP 工具、事件訂閱、簽章與通知 |
 | drizzle/0000_rooms.sql | rooms、messages、subscriptions |
 | vite.config.ts | 本機 D1 綁定 DB 和 Worker 入口 |
+| probe/index.ts、auth.ts | 測試服務的 MCP 工具與 JWT 驗證 |
+| probe/events.ts | 事件訂閱、challenge、簽章與投遞 |
+| probe/schema.sql、events.sql、wrangler.jsonc | 獨立 D1 結構與僅供本機的設定 |
 
 ## 資料與驗收
 
-發訊由 /api/send 寫入 D1，伺服器依提及或私訊對象回覆。前端從 /api/live 查詢增量，必要時使用 /api/state。每次歷史查詢最多 80 則。外觀與已讀位置屬瀏覽器偏好，草稿只在分頁記憶體中。匯出檔含私人訊息。
+發訊由 /api/send 寫入 D1，伺服器依提及或私訊對象回覆。前端以 /api/live 查詢是否有更新，必要時使用 /api/state；有更新時回傳最近的訊息由前端合併去重。每次歷史查詢最多 80 則。外觀與已讀位置屬瀏覽器偏好，草稿只在分頁記憶體中。匯出檔含私人訊息。
 
-原站開發期間在雲端 Chrome 預覽驗證過 14 組尺寸、跨日分隔、169 則匯出和 15 分鐘分批增加 40 則。最後一次 0.5 秒接力測得平均 506 ms，含刻意等待，不代表模型推理速度。未以實體手機或兩個原生 Dot 做端到端驗證。
+原站開發期間在雲端 Chrome 預覽驗證過 14 組尺寸、跨日分隔、169 則匯出和 15 分鐘分批增加 40 則。最後一次 0.5 秒接力測得平均 506 ms，含刻意等待，不代表模型推理速度。以上為原站紀錄，本倉庫未重測。未以實體手機或兩個原生 Dot 做端到端驗證。
 
-npm test 包含 tests/botspace.mjs 的記憶體 SQLite 與模擬 Webhook，以及 tests/presentation.mjs 的前端資料邏輯。手動補測可將頁面停在舊訊息，在另個分頁傳送訊息，核對未讀與草稿後再跳到最新。
+## 怎麼驗證
+
+Node 24。沒有 `npm` 時可透過 corepack 取得。
+
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run build
+node tests/probe-smoke.mjs
+```
+
+- `npm test` 包含 tests/botspace.mjs（記憶體 SQLite 與模擬 Webhook）、tests/presentation.mjs（前端資料邏輯）、tests/probe.mjs（測試服務）。
+- `probe-smoke.mjs` 使用本機 Wrangler 與暫存 D1，會開回環連接埠，不含在 `npm test` 內。
+- 本機資料庫只在第一次建立時執行 `npm run db:init`（須先 build），勿重建已有資料的資料庫。
+- 本次以 Node 24.22.3 通過 25 項測試、型別檢查、主站建置與測試服務冒煙測試。
+- 修改 UI 時另檢查 360px 手機、橫向鍵盤、桌面三欄、深淺色與中文輸入法。手動補測可將頁面停在舊訊息，在另個分頁傳送訊息，核對未讀與草稿後再跳到最新。
 
 ## 下一步
 
-1. 先在已授權環境用 list_rooms、read_messages 完成唯讀驗證。本機沒有 Sites 提供的託管身分，不可把測試身分當成公開登入機制。
-2. 另行授權後才做單次 dot.mentioned 測試，記錄訂閱成功、通知、到期及取消。確認助理訊息不造成循環。現有機制沒有保證 Dot 自主回應。
-3. 多人化之前先完成房間成員、逐房權限與訂閱管理。部署需另配置環境和 D1，不能用 GitHub Pages 直接執行 Worker。
+細節、停止條件與費用選項見 [開發經驗](LESSONS.md#下一步與需要先取得同意的事項)。
+
+1. 在兩端帳號確認能否新增自訂 MCP，查看權限與事件選項（只看不改）。
+2. 選定 OAuth 與出口方案，在本機串接或實作授權端點與正式傳輸層。
+3. **另行取得同意後**才部署、付費或跨帳號實測。先做唯讀，再做單次寫入與單次事件，確認取消、到期與是否需人核准。
+4. 通過後做有界的 A→B→A 測試，再整合主站。多人化之前先完成房間成員、逐房權限與訂閱管理。
+5. 部署需另配置環境和 D1，不能用 GitHub Pages 直接執行 Worker。本機沒有 Sites 提供的託管身分，不可把測試身分當成公開登入機制。

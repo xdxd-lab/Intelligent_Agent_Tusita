@@ -33,6 +33,7 @@ async function key(env:EventEnv) {
   if (raw.length !== 32) throw Error('Missing event key')
   return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt'])
 }
+// Bind ciphertext to this subscription revision so it cannot be swapped across rows.
 function aad(row:Omit<Row,'sealed'>) {
   return encode(JSON.stringify([row.id,row.actor,row.generation,row.expires]))
 }
@@ -83,6 +84,7 @@ async function post(env:EventEnv,d:Destination,id:string,eventId:string,body:str
   const req = new Request(d.url,{method:'POST',body,redirect:'manual',signal:AbortSignal.timeout(10000),
     headers:{'content-type':'application/json','webhook-id':eventId,'webhook-timestamp':stamp,
       'webhook-signature':signature,'X-MCP-Subscription-Id':id}})
+  // DNS and signing can outlive the subscription. Recheck before handing off to transport.
   if (!await active()) return null
   return env.TRANSPORT.post(req,ips[0])
 }
@@ -159,6 +161,7 @@ export async function deliverProbe(env:EventEnv,actor:string,code:string) {
   if (!['A','B'].includes(actor) || !/^TEST-[0-9A-F]{8}$/.test(code)) throw Error('Invalid probe')
   const db = env.PROBE_DB
   const rows = await db.prepare('SELECT * FROM probe_subscriptions WHERE actor=? AND expires>?').bind(actor,now(env)).all<Row>()
+  // Receivers deduplicate by eventId. Only the delivery timestamp and signature are refreshed.
   const eventId = random()
   const body = JSON.stringify({eventId,name,timestamp:new Date(now(env)).toISOString(),data:{inbox:actor,code}})
   for (const row of rows.results) {

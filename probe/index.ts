@@ -73,6 +73,7 @@ export function createProbe(env:Env) {
     if (Object.keys(args).length !== (read ? 1 : 3)) return fail(-32602,'Unexpected arguments')
     const {actor} = user
     if (read) {
+      // A and B share the test room. Only event inboxes are actor-specific.
       const rows = await db.prepare('SELECT id, actor, code FROM probe_messages ORDER BY id DESC LIMIT 40').all<Message>()
       return result({actor, messages:rows.results.reverse()})
     }

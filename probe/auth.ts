@@ -38,6 +38,7 @@ export function createAuthenticator(config: IdentityConfig) {
     try {
       const meta = parse(header)
       if (meta.alg !== 'RS256' || meta.crit !== undefined || meta.b64 !== undefined) return 401
+      // Verify the original encoded segments. Re-serializing JSON can change the signed bytes.
       const input = new TextEncoder().encode(header + '.' + payload)
       if (!await crypto.subtle.verify(algorithm, key, decode(signature), input)) return 401
 
