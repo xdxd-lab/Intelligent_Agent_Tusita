@@ -1,0 +1,16 @@
+# IAT6 本機雙身分測試服務
+
+獨立 Worker 入口為 `probe/index.ts`。只測試 MCP 工具與 OAuth 資源伺服器對已簽發 JWT 的驗證，不提供登入頁或授權端點。未接入產品路由、Sites 或正式資料庫。
+
+## 本機驗證
+
+在專案根目錄用 Node 24 和 npm ci 安裝依賴。執行 `node --test tests/probe.mjs`，或用 `npm test` 連同原站測試一起跑。測試每次建立暫時 RSA 金鑰並在記憶體內簽發 RS256 token，用 SQLite 模擬 D1。無須設定檔、網路登入或 db:init。原站的 build 只建置原站，測試透過 Request 直接呼叫測試 Worker 的 fetch。
+
+## 本機契約
+
+- `createProbe(env)` 初始化時要求獨立 `PROBE_DB`、固定 `ISSUER` 與 `AUDIENCE`、不同的 `SUBJECT_A` 和 `SUBJECT_B`、序列化 RSA 驗證公鑰 `PUBLIC_JWK`。建表只用本目錄 schema.sql。請勿套用到原站 DB。測試身分與資料庫應一起汰換，避免重綁 A/B 時繼承先前資料。
+- 向 `POST /mcp` 傳送 JSON-RPC 2.0，使用 Authorization Bearer。未通過 token 驗證回 401，未授權主體、工具權限不足或房間不符回 403。設定錯誤時工廠拒絕建立，Worker 對外僅回 503。受信任設定決定公鑰，請求不得指定驗證來源。
+- `read_probe` 要求 `probe:read` 和 `room_id: "probe"`，回傳本人代號及最近 40 筆紀錄，依序號遞增。沒有私人房間、全文訊息或跨房查詢。
+- `write_probe` 要求 `probe:write` 和同一房間。code 為 TEST- 加八個大寫十六進位字元。request_id 限 1–80 個英數或底線、點、冒號、連字號。作者只取自已驗證身分。同人同鍵同碼重試回原 id，同鍵異碼回工具錯誤。不同人的鍵各自獨立。
+
+測試通過只證明模擬主體可交換測試碼。實際 OAuth 探索、金鑰輪替、帳號授權、Cloudflare D1 執行、事件訂閱與兩個原生 Dot 自動回寫都未驗證。請勿直接公開此測試服務。

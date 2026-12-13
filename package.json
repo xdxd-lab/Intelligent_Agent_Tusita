@@ -10,7 +10,7 @@
     "dev": "node scripts/run-framework.mjs dev",
     "build": "node scripts/run-framework.mjs build",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
-    "test": "node tests/botspace.mjs && node tests/presentation.mjs",
+    "test": "node tests/botspace.mjs && node tests/presentation.mjs && node --test tests/probe.mjs",
     "typecheck": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
     "db:init": "wrangler d1 execute DB --config dist/server/wrangler.json --local --persist-to .wrangler/state --file drizzle/0000_rooms.sql"
   },
