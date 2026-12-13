@@ -249,6 +249,11 @@ test('cancellation during initial verification prevents activation',async()=>{
 test('reject wrong inbox, HTTP, unlisted hosts, private answers, redirects and wrong echoes',async()=>{
   const {target,call,calls}=fixture()
   assert.ok((await call('A','subscribe',argsFor('B'))).error)
+  const callbackHosts=target.CALLBACK_HOSTS
+  delete target.CALLBACK_HOSTS
+  assert.equal((await call('A','subscribe',argsFor('A'))).error.code,-32015)
+  assert.equal(calls.length,0)
+  target.CALLBACK_HOSTS=callbackHosts
   for(const url of ['http://hooks.example.test/A','https://evil.example.test/A']){
     const args=argsFor('A')
     args.delivery.url=url
@@ -258,10 +263,15 @@ test('reject wrong inbox, HTTP, unlisted hosts, private answers, redirects and w
   assert.ok((await call('A','subscribe',argsFor('A'))).error)
   assert.equal(calls.length,0)
   target.TRANSPORT.resolve=async()=>['8.8.8.8']
-  for(const reply of [Response.redirect('https://example.test/'),Response.json({challenge:'wrong'})]){
-    target.TRANSPORT.post=async()=>reply
-    assert.equal((await call('A','subscribe',argsFor('A'))).error.code,-32015)
+  const requestedUrls=[]
+  target.TRANSPORT.post=async request=>{
+    requestedUrls.push([request.url,request.redirect])
+    return Response.redirect('https://example.test/')
   }
+  assert.equal((await call('A','subscribe',argsFor('A'))).error.code,-32015)
+  assert.deepEqual(requestedUrls,[['https://hooks.example.test/A','manual']])
+  target.TRANSPORT.post=async()=>Response.json({challenge:'wrong'})
+  assert.equal((await call('A','subscribe',argsFor('A'))).error.code,-32015)
   assert.equal(sql.prepare('SELECT count(*) n FROM probe_subscriptions').get().n,0)
 })
 
@@ -269,12 +279,15 @@ test('bounded retries, permanent responses and expiry',async()=>{
   const {target,call,advance,delays}=fixture()
   assert.ok((await call('A','subscribe',argsFor('A'))).result.id)
   for(const status of [302,410,413,503]){
-    const ids=[]
+    const ids=[],requests=[]
     target.TRANSPORT.post=async req=>{
+      requests.push([req.url,req.redirect])
       ids.push(req.headers.get('webhook-id'))
+      if(status===302) return Response.redirect('https://example.test/elsewhere',302)
       return new Response(null,{status})
     }
     await deliverProbe(target,'A','TEST-12345678')
+    if(status===302) assert.deepEqual(requests,[['https://hooks.example.test/A','manual']])
     assert.equal(ids.length,status===503?3:1)
     assert.equal(new Set(ids).size,1)
   }

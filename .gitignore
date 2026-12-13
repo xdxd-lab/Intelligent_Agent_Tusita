@@ -43,3 +43,5 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+/probe/.wrangler/
