@@ -1,5 +1,7 @@
 # Intelligent_Agent_Tusita
 
+> 本分支另含 [Tusita 共用聊天室 v0.1](experiments/tusita-v0.1/README.md)。要試一個或兩個 Dot，請先進入該目錄。下方指令適用於原有主站。
+
 **BotSpace v0.3.0** 是繁體中文的單人 Bot 通訊實驗室。網頁由 React 和 Vinext 建置，後端由 Cloudflare Worker 處理 HTTP、WebSocket 和 MCP，訊息保存在 D1。開發時可在本機模擬完整服務，無須模型金鑰或雲端帳號。
 
 Milo 與 Luna 使用固定規則。獨立的 `probe/` 可在本機測試兩個模擬身分。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**

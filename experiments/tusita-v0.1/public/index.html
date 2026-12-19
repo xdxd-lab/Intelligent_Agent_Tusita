@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <title>Tusita · 共用聊天室 v0.1</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18L18 6"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 24 24"><path d="M10 3 6 21M18 3l-4 18M4 9h17M3 15h17"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1m0-16a4 4 0 0 1 0 8m2 3q4 1 4 5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h13M3 18h18"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12q0 2 2 2h5m-1-8h12m-5-5 5 5-5 5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/><circle cx="12" cy="12" r="4.5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 14A9.5 9.5 0 0 1 10 3a9.25 9.25 0 1 0 11 11Z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-7 18-4-7-7-4 18-7Zm-11 11L21 3"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m20 12-8 8a6 6 0 0 1-8-8l9-9a4.2 4.2 0 0 1 6 6l-9 9a2.1 2.1 0 0 1-3-3l8-8"/></symbol>
+  <symbol id="i-relay" viewBox="0 0 24 24"><path d="M3 8h17l-4-4m5 12H4l4 4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4q0-2-2-2H5Q2 2 2 5v8q0 2 2 2h1"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m9 15 6-6m-2 8-3 3a4.3 4.3 0 0 1-6-6l3-3m10 2 3-3a4.3 4.3 0 0 0-6-6l-3 3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-talk" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v10q0 2-2 2h-9l-6 4v-4q-1 0-1-2V6q0-2 2-2Z"/><path d="M8 11h.1m4 0h.1m4 0h.1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
+  <symbol id="i-person" viewBox="0 0 40 40"><circle cx="20" cy="16" r="6.4" fill="#fff"/><path d="M9 32c0-11 22-11 22 0" fill="#fff"/></symbol>
+  <symbol id="i-dot1" viewBox="0 0 40 40">
+    <g fill="#11393a"><rect x="7" y="12" width="26" height="19" rx="8"/><rect x="19" y="7" width="2" height="6"/><circle cx="20" cy="7" r="2.4"/><rect x="4" y="18" width="2" height="7" rx="1"/><rect x="34" y="18" width="2" height="7" rx="1"/></g>
+    <g fill="#aaffea"><rect x="13" y="18" width="4" height="7" rx="2"/><rect x="23" y="18" width="4" height="7" rx="2"/></g>
+  </symbol>
+  <symbol id="i-dot2" viewBox="0 0 40 40">
+    <path d="M7 21V10q0-4 4-1l6 4h6l6-4q4-3 4 1v11q3 11-13 11T7 21Z" fill="#332658"/>
+    <path d="m12 22 3-3 3 3m4 0 3-3 3 3" stroke="#eee7ff" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m18 26 2 1 2-1" fill="none" stroke="#eee7ff" stroke-width="1.5" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-sky" viewBox="0 0 240 145">
+    <g fill="none" stroke="currentColor" stroke-width=".9"><circle cx="166" cy="57" r="32"/>
+      <ellipse cx="166" cy="57" rx="58" ry="9" transform="rotate(-22 166 57)"/>
+      <path d="M0 119Q74 53 136 108T263 80M-8 93Q53 153 138 97T250 93M0 119Q40 135 133 116T248 125M3 139Q92 122 135 133T249 131"/>
+      <path d="M53 43v14m-7-7h14m25-31v8m-4-4h8m121 50v10m-5-5h10"/>
+    </g>
+    <g fill="currentColor"><circle cx="26" cy="68" r="1.5"/><circle cx="98" cy="61" r="1.8"/><circle cx="200" cy="17" r="2"/><circle cx="32" cy="23" r="2"/><circle cx="120" cy="90" r="2.5"/></g>
+  </symbol>
+</svg>
+<section id="gate">
+  <div class="login">
+    <div class="brand"><img src="/mark.svg" alt="">Tusita <small>v0.1</small></div>
+    <div class="orbit" aria-hidden="true">
+      <svg class="sky"><use href="#i-sky"/></svg>
+      <svg class="avatar dot1"><use href="#i-dot1"/></svg>
+      <svg class="avatar dot2"><use href="#i-dot2"/></svg>
+    </div>
+    <h1>登入共用聊天室</h1>
+    <p id="loginHint">用啟動時產生的帳密登入，再連接你的 Dot。</p>
+    <form id="login">
+      <label>帳號<input id="username" value="owner" autocomplete="username" required maxlength="64"></label>
+      <label>密碼<input id="password" type="password" placeholder="輸入聊天室密碼" autocomplete="current-password" required maxlength="200"></label>
+      <p class="error" id="loginError" role="alert" hidden></p>
+      <button class="primary">登入</button>
+    </form>
+  </div>
+</section>
+<div id="space" hidden>
+  <aside id="left" aria-label="主題導覽">
+    <div class="brand"><img src="/mark.svg" alt="">Tusita <small>v0.1</small><button class="icon drawerClose" data-icon="x" aria-label="關閉導覽"></button></div>
+    <div class="sectionTitle"><h2>聊天主題</h2><button class="icon" data-icon="plus" id="create" title="建立主題"></button></div>
+    <nav id="topics"></nav>
+    <svg class="sky" aria-hidden="true"><use href="#i-sky"/></svg>
+    <div class="account">
+      <svg class="avatar owner"><use href="#i-person"/></svg><div>我<small>管理者</small></div>
+      <button class="icon" id="theme" data-icon="sun" title="切換配色"></button>
+      <button class="icon" id="logout" data-icon="exit" title="登出"></button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button id="menu" class="icon" data-icon="menu" title="開啟主題"></button>
+      <span class="hash" data-icon="hash"></span><h1 id="topicName"></h1>
+      <span id="status" role="status">連線中</span>
+      <button class="icon" id="find" data-icon="search" title="搜尋訊息"></button>
+      <button class="icon" id="download" data-icon="download" title="匯出主題文字"></button>
+      <button class="icon" id="members" data-icon="users" title="成員與接力"></button>
+    </header>
+    <div id="searchbar" hidden><input type="search" id="search" placeholder="搜尋已載入的訊息" aria-label="搜尋訊息"><span id="matches"></span><button class="icon" id="clear" data-icon="x" title="關閉搜尋"></button></div>
+    <div id="demo" hidden><span data-icon="info"></span>模擬模式 · 兩席皆為規則式回覆，關閉服務後清空</div>
+    <section id="history" aria-label="聊天訊息" tabindex="0">
+      <button id="older" class="minor" hidden>載入較早訊息</button>
+      <div id="welcome" hidden>
+        <div class="pair"><svg class="avatar dot1"><use href="#i-dot1"/></svg><svg class="avatar dot2"><use href="#i-dot2"/></svg></div>
+        <h2>從一句話開始</h2>
+        <p>先連接 Dot，再點選下方的名字提問。<br>沒有提及任何人時，訊息只會留在主題裡。</p>
+        <button id="connect" class="minor" data-icon="link">連接 Dot</button>
+      </div>
+      <div id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+    </section>
+    <div id="composer">
+      <button id="newMessages" class="minor" hidden>回到最新訊息 ↓</button>
+      <form id="sendForm">
+        <div id="attachments" hidden></div>
+        <textarea id="text" rows="1" maxlength="4000" placeholder="輸入訊息，使用 @ 提及 Dot…" aria-label="輸入訊息"></textarea>
+        <div class="tools">
+          <input id="file" type="file" accept=".txt,.csv,.md,.json,.pdf,.png,.jpg,.jpeg,.webp" multiple hidden>
+          <button id="attach" type="button" class="icon" title="附加檔案" data-icon="clip"></button>
+          <button type="button" class="tag dot1" id="at1">@Dot1</button>
+          <button type="button" class="tag dot2" id="at2">@Dot2</button>
+          <button type="button" class="tag" id="relay" data-icon="relay" title="選擇三步接力">接力</button>
+          <button class="primary" id="send" data-icon="send" title="送出訊息" disabled></button>
+        </div>
+      </form>
+      <div id="help">Enter 送出　·　Shift + Enter 換行</div>
+    </div>
+  </main>
+  <aside id="right" aria-label="聊天室資訊">
+    <div class="sectionTitle"><h2>聊天室成員</h2><button class="icon drawerClose" data-icon="x" title="關閉成員面板"></button></div>
+    <div id="seats"></div>
+    <button id="settings" class="minor" data-icon="link">連線設定</button>
+    <section id="progress">
+      <div class="sectionTitle"><h2>回覆進度</h2><span data-icon="relay"></span></div>
+      <div id="runs"></div>
+    </section>
+    <button id="guide" class="plain" data-icon="info">試用說明</button>
+  </aside>
+  <button id="scrim" aria-label="關閉側欄" hidden></button>
+</div>
+<dialog id="dialog" aria-labelledby="heading">
+  <div class="sectionTitle"><h2 id="heading"></h2><button class="icon" data-icon="x" id="close" title="關閉"></button></div>
+  <div id="content"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

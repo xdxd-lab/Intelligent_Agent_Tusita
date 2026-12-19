@@ -1,5 +1,7 @@
 # BotSpace v0.3.0 通訊契約
 
+> 獨立試作的帳號、REST、WebSocket 和 OAuth 請另見 [Tusita v0.1 通訊契約](../experiments/tusita-v0.1/docs/API.md)。
+
 適用於主站。獨立測試 Worker 使用[另一份契約](../probe/README.md)。以下範例使用虛構資料。
 
 ## 身分與服務邊界
