@@ -1,3 +1,4 @@
+import {manageSeats,seats} from './seats.ts'
 import {admin,denied,sessionKey,sessionValid} from './admin.ts'
 import {direct, history, init, relay, reply, sendOnce, snapshot} from './core.ts'
 import {clean, cursor, InputError, readObject, record, roomId} from './input.ts'
@@ -35,7 +36,8 @@ function live(request:Request, db:D1Database, owner?:string, session?:string) {
       const query: unknown = JSON.parse(e.data)
       if (!record(query)) throw new InputError('格式錯誤')
       const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner)
-      if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(state))
+      const result = session ? {...state,seats:await seats(db)} : state
+      if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(result))
     } catch (error) {
       if (error instanceof InputError || error instanceof SyntaxError) server.close(1008, 'invalid request')
       else server.close(1011, 'retry')
@@ -101,7 +103,8 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   const {pathname:path, origin, hostname, searchParams:params} = new URL(request.url)
   const enabled = env.TUSITA_ADMIN_LOGIN === '1'
   const credentials = enabled && ['/api/admin/setup','/api/admin/login','/api/admin/logout'].includes(path)
-  const method = credentials ? 'POST' : methods.get(path)
+  const managing = enabled && path === '/api/seats'
+  const method = managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
   if (!method) return json({error:'找不到服務'}, 404)
   if (request.method !== method) return json({error:'請求方法錯誤'}, 405, {Allow:method})
   const source = request.headers.get('origin')
@@ -126,6 +129,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
       session = await sessionKey(request,db)
       if (!session) return denied()
     }
+    if (managing) return await manageSeats(request,db)
     if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {
       const data = await readObject(request)
@@ -137,7 +141,8 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (path === '/api/state') {
       const after = cursor(params.get('after') ?? 0)
       if (!params.has('after')) await init(db)
-      return json(await snapshot(db, id, after, owner))
+      const state=await snapshot(db,id,after,owner)
+      return json(enabled?{...state,seats:await seats(db)}:state)
     }
     const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
     return json(await history(db, id, before))

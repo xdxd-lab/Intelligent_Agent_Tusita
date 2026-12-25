@@ -1,3 +1,4 @@
+import {displaySeats} from './seatNames'
 import metadata from '../package.json'
 import {useState, useRef, useEffect, type FormEvent} from 'react'
 import { Moon, Sun, Monitor, Check, Plus, Search, X, Plug, Copy, ChevronRight, LockKeyhole,
@@ -201,7 +202,8 @@ export function ExportRoom({space,notify,close}:{space:Space;notify:Notifier;clo
       if(current.signal.aborted)return
       const a=document.createElement('a')
       const json=format==='json'
-      const data=json?JSON.stringify({room:r.label,messages:all},null,2):toTranscript(r.label,all)
+      const data=json?JSON.stringify({room:r.label,messages:all.map(({seatName:_,...message})=>message)},null,2)
+        :toTranscript(r.label,displaySeats(all,space.seats))
       a.href=URL.createObjectURL(new Blob([data],{type:json?'application/json':'text/plain;charset=utf-8'}))
       a.download='Tusita-'+r.id+'.'+format
       document.body.appendChild(a)

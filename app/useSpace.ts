@@ -1,9 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
+import {displaySeats} from './seatNames'
+import { useMemo, useState, useEffect, useRef, useCallback } from 'react'
+import { api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Seat,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
 const fresh=(id:string):Feed=>({id,loaded:false,items:[],older:false})
 const none:Msg[]=[]
 export function useSpace(id:string,notify:Notifier){
   const [feed,setFeed]=useState<Feed>(()=>fresh(id))
+  const [seats,setSeats]=useState<Seat[]>([])
   const [rooms,setRooms]=useState<Room[]>([])
   const [seen,setSeen]=useState<Record<string,number>>({})
   const [now,setNow]=useState(0)
@@ -12,7 +14,7 @@ export function useSpace(id:string,notify:Notifier){
   const [paging,setPaging]=useState(false)
   const refresh=useRef(()=>{})
   const abort=useRef<AbortController|null>(null)
-  const log=feed.id===id?feed.items:none
+  const log=useMemo(()=>feed.id===id?displaySeats(feed.items,seats):none,[feed,id,seats])
   const older=feed.id===id && feed.older
   const loaded=feed.id===id && feed.loaded
   const selected=rooms.find(r=>r.id===id)
@@ -61,6 +63,7 @@ export function useSpace(id:string,notify:Notifier){
       opened=true
       setTransport(socket?.readyState===1?'WebSocket':'HTTP')
       setNow(v.now)
+      if(v.seats)setSeats(old=>JSON.stringify(old)===JSON.stringify(v.seats)?old:v.seats!)
       setMcpConfigured(v.mcpConfigured===true)
       setRooms(prev=>JSON.stringify(prev)===JSON.stringify(v.rooms)?prev:v.rooms)
       active=v.rooms.some(r=>r.until_at>v.now)
@@ -151,7 +154,7 @@ export function useSpace(id:string,notify:Notifier){
     }catch(e){if(!signal.aborted)notify((e as Error).message,true)}
     finally{if(!signal.aborted)setPaging(false)}
   }
-  return {log,rooms,selected,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
+  return {log,seats,rooms,selected,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
 }
 export type Space=ReturnType<typeof useSpace>
 

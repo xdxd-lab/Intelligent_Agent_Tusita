@@ -80,3 +80,35 @@ test('failed sign-in attempts are bounded even in parallel',async t=>{
   assert.ok(failures.some(r=>r.status===429))
   assert.equal((await call('/api/admin/login',{password})).status,429)
 })
+
+test('only the administrator can manage seats, normalize names and invalidate grants',async t=>{
+  const {call,migrate,sql}=fixture(t)
+  migrate()
+  const path='/api/seats'
+  assert.equal((await call(path)).status,401)
+  await call('/api/admin/setup',{setupCode,password})
+  const login=await call('/api/admin/login',{password})
+  const cookie=login.headers.get('set-cookie').split(';')[0]
+  const edit=(data,id='dot1')=>call(path,{id,...data},cookie)
+  const list=async()=> (await (await call(path,undefined,cookie)).json()).seats
+  assert.equal((await list()).length,4)
+  for(const name of ['','  ','dot','ＤＯＴ','MILO','LuNa','我','Dot 2','dot  2','x\ny','\u202ex','x'.repeat(25),'@bad']){
+    assert.equal((await edit({name})).status,400,name)
+  }
+  assert.equal((await edit({enabled:true},'dot5')).status,400)
+  assert.equal((await edit({avatar:'other'})).status,400)
+  assert.equal((await edit({generation:10})).status,400)
+  const results=await Promise.all([edit({name:'小鹿'}),edit({name:'小鹿'},'dot2')])
+  assert.deepEqual(results.map(x=>x.status).sort(),[200,400])
+  assert.equal((await edit({name:'小晴',enabled:true,avatar:'pink'})).status,200)
+  assert.deepEqual((await list())[0],{id:'dot1',name:'小晴',enabled:true,avatar:'pink'})
+  const generation=()=>sql.prepare("SELECT generation n FROM seats WHERE id='dot1'").get().n
+  const first=generation()
+  assert.equal((await edit({revoke:true})).status,200)
+  assert.equal(generation(),first+1)
+  assert.equal((await edit({enabled:false})).status,200)
+  assert.equal(generation(),first+2)
+  assert.equal((await edit({enabled:true})).status,200)
+  assert.equal(generation(),first+2)
+  assert.equal(sql.prepare("SELECT generation n FROM seats WHERE id='dot2'").get().n,0)
+})

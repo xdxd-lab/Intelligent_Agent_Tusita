@@ -1,6 +1,8 @@
 import {ruleReply} from '../lib/mentions.ts'
-import type { Msg, Room } from '../worker/core'
-export type { Msg, Room }
+import type { Msg as StoredMessage, Room } from '../worker/core'
+import type { Seat } from '../worker/seats'
+export type Msg=StoredMessage & {seatName?:string}
+export type { Seat, Room }
 export const bots = ['milo', 'luna']
 export const names: Record<string, string> = { milo: 'Milo', luna: 'Luna', assistant: 'MCP 助理', you: '我', dot: 'Dot' }
 const timeFormat=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
@@ -8,7 +10,7 @@ const dayFormat=new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'numeric',
 export const clock = (t:number) => timeFormat.format(t)
 export const date = (t:number) => dayFormat.format(t)
 export const isRun = (m:Msg) => /^[a-f0-9-]{36}:\d+$/.test(m.event)
-export const speaker = (m:Msg) => names[m.author] || m.author
+export const speaker = (m:Msg) => m.seatName || names[m.author] || m.author
 export const isOnline = (via:string) => via === 'WebSocket' || via === 'HTTP'
 export type Connection = '連線中'|'WebSocket'|'HTTP'|'離線'
 export type Modal = 'shortcuts'|'new'|'preferences'|'status'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'
@@ -104,7 +106,7 @@ export function mergeMessages(before:Msg[],incoming:Msg[]){
   return fresh.length?before.concat(fresh).sort((a,b)=>a.id-b.id):before
 }
 export type Feed = {id:string; loaded:boolean; items:Msg[]; older:boolean}
-export type Snapshot = {rooms:Room[]; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+export type Snapshot = {seats?:Seat[]; rooms:Room[]; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
 
 export function applySnapshot(old:Feed, update:Snapshot):Feed {
   const {room, messages} = update
@@ -223,14 +225,14 @@ export type Quoted = {author:string;id:number;excerpt:string}
 export function quotedMessage(m:Msg):Quoted{
   const line=m.body.replaceAll('@','＠').replace(/\s+/g,' ').trim()
   const head=Array.from(line).slice(0,150).join('')
-  return {author:speaker(m),id:m.id,excerpt:head+(line===head?'':'…')}
+  return {author:m.seatName?m.author:speaker(m),id:m.id,excerpt:head+(line===head?'':'…')}
 }
 export function withQuote(text:string,quote?:Quoted){
   return quote?'「'+quote.author+' #'+quote.id+'：'+quote.excerpt+'」\n'+text:text
 }
 export function parseReply(m:Msg){
   if(m.author!=='you')return null
-  const match=/^「(Milo|Luna|MCP 助理|我|Dot) #([0-9]+)：([^\n]+)」\n/.exec(m.body)
+  const match=/^「(Milo|Luna|MCP 助理|我|Dot|dot[1-4]) #([0-9]+)：([^\n]+)」\n/.exec(m.body)
   if(!match)return null
   return {author:match[1],id:Number(match[2]),excerpt:match[3],text:m.body.slice(match[0].length)}
 }

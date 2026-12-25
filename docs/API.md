@@ -50,6 +50,12 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 - `/api/admin/logout` 立即刪除目前工作階段。WebSocket 每次查詢重新確認工作階段。
 - 新模式不使用舊擁有者標頭。未啟用時，本機限制、既有身分代理及 MCP 規則照舊。
 
+## 席位管理
+
+管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar 和 enabled，預設停用。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
+
+名稱以 NFKC 正規化，合併空格後須為 1 至 24 個字元，不分大小寫檢查重複，拒絕控制字元、引用及提及分隔符和內建身分。管理者同步回應帶席位清單，歷史訊息的 author 與 JSON 備份均保留固定代號。聊天畫面和提及選單依目前名稱顯示。
+
 ## WebSocket 與同步
 
 連線至 `/api/live` 後，客戶端每次送一個查詢，例如 `{"room":"lab","after":8}`，等回應後再送下一個。伺服器不主動廣播。瀏覽器前景閒置約每 2.4 秒查詢一次，測試或剛發訊時約每 430 毫秒查詢一次。斷線可用 HTTP state 取得相同格式。

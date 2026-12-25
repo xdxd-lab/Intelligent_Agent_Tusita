@@ -8,7 +8,7 @@ import { StatusButton, StatusLine } from './StatusLine'
 import { Face } from './Art'
 
 const emoji=['👋','👍','🙌','🤝','💛','🎉','🙂','😆','🤔','🤖','👀','🚀','✨','🌙','🪐','💡','⚡','✅','❌','🛠️','📡','🔍','📌','📝']
-const who=['milo','luna','dot']
+const builtins=['milo','luna','dot']
 const descriptions:Record<string,string>={milo:'傳送與回音',luna:'接收與核對',dot:'需先訂閱通知'}
 const mentionPattern=/(?:^|[\s，。！、])@([a-z]{0,5})$/i
 type Draft={text:string;key:string;quote?:Quoted}
@@ -44,8 +44,11 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
   const latest=space.log.at(-1)
   const hasResult=!!space.selected?.steps&&!!latest&&isRun(latest)&&!space.running
   const matches=popup==='auto'?text.slice(0,cursor).match(mentionPattern):null
-  const choices=who.filter(b=>b.startsWith(matches?.[1].toLowerCase()||''))
-  const hasDot=mentionsDot(text)
+  const enabled=space.seats.filter(s=>s.enabled)
+  const who=[...builtins,...enabled.map(s=>s.id)]
+  const label=(id:string)=>enabled.find(s=>s.id===id)?.name||names[id]
+  const choices=who.filter(b=>label(b).toLowerCase().startsWith(matches?.[1].toLowerCase()||''))
+  const hasDot=mentionsDot(enabled.reduce((value,seat)=>value.replaceAll('@'+seat.name,' '),text))
   const blocked=hasDot&&!space.selected?.subs
   useLayoutEffect(()=>{
     current.current=id
@@ -89,7 +92,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     setChoose(0)
     setErrors(prev=>({...prev,[id]:''}))
     const match=t.slice(0,pos).match(mentionPattern)
-    if(auto&&match&&who.some(w=>w.startsWith(match[1].toLowerCase())))setPopup('auto')
+    if(auto&&match&&who.some(w=>label(w).toLowerCase().startsWith(match[1].toLowerCase())))setPopup('auto')
     else setPopup(null)
   }
   function updateQuote(next?:Quoted){
@@ -156,7 +159,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
       }
       if((e.key==='Enter'&&!e.shiftKey)||e.key==='Tab'&&!e.shiftKey){
         e.preventDefault()
-        insert('@'+names[choices[choose]||choices[0]]+' ')
+        insert('@'+label(choices[choose]||choices[0])+' ')
         return
       }
     }
@@ -195,8 +198,8 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
           <div className="picker-title">表情符號<IconButton label="關閉表情符號" onClick={()=>setPopup(null)}><X size={16}/></IconButton></div>
           <div className="emoji-grid">{emoji.map(v=><button key={v} onClick={()=>insert(v)}>{v}</button>)}</div>
         </>:choices.map((b,i)=><button type="button" className={i===choose?'highlight':''} key={b}
-          onPointerMove={()=>setChoose(i)} onMouseDown={e=>e.preventDefault()} onClick={()=>insert('@'+names[b]+' ')}>
-          <Avatar id={b} size={32}/><b>@{names[b]}</b><small>{b==='dot'&&space.selected?.subs?'已訂閱':descriptions[b]}</small>
+          onPointerMove={()=>setChoose(i)} onMouseDown={e=>e.preventDefault()} onClick={()=>insert('@'+label(b)+' ')}>
+          <Avatar id={b} size={32}/><b>@{label(b)}</b><small>{b==='dot'&&space.selected?.subs?'已訂閱':descriptions[b]||'AI 席位'}</small>
         </button>)}
       </div>}
       <textarea id="message-field" ref={input} rows={1} aria-invalid={tooLong} readOnly={busy} value={text}
