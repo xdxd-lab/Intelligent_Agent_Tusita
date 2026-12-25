@@ -1,3 +1,4 @@
+import {ruleReply} from '../lib/mentions.ts'
 import type { Msg, Room } from '../worker/core'
 export type { Msg, Room }
 export const bots = ['milo', 'luna']
@@ -124,6 +125,26 @@ export function prependHistory(old:Feed, room:string, before:number, page:Msg[])
   if (old.id !== room || old.items[0]?.id !== before) return old
   return {...old, items:mergeMessages(old.items, page), older:page.length === 80}
 }
+
+// applySnapshot discards the old prefix on a gap. History can only extend that
+// contiguous suffix backwards. An answer always follows its question, even when
+// other rooms consume IDs. Never infer failure from a page missing the newest row.
+export function unanswered(items:Msg[], room?:Pick<Room,'id'|'latest'>) {
+  const pending = new Set<number>()
+  if (!room || items.at(-1)?.id !== room.latest) return pending
+  const answered = new Set<string>()
+  for (let i=items.length-1; i>=0; i--) {
+    const m = items[i]
+    if (m.room !== room.id) continue
+    if (m.event.startsWith('reply:')) answered.add(m.event)
+    if (m.author === 'you' && m.event.startsWith('user:') && m.event.length > 5 &&
+        !answered.has('reply:'+m.id) && ruleReply(m.room,m.body)) pending.add(m.id)
+  }
+  return pending
+}
+export const replyWaitMs = 5000
+export const replyDue = (m:Msg, now:number) => now >= m.sent + replyWaitMs
+export const retryRequest = (m:Msg) => ({room:m.room,text:m.body,key:m.event.slice('user:'.length)})
 
 export function lastRelay(messages:Msg[], room?:Room){
   if(!room?.total||!room.steps)return []

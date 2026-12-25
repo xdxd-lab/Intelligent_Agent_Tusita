@@ -1,4 +1,4 @@
-import {commandText} from '../lib/mentions.ts'
+import {ruleReply} from '../lib/mentions.ts'
 import {clean, InputError} from './input.ts'
 
 export type Msg = {id:number, room:string, author:string, body:string, sent:number, event:string}
@@ -18,7 +18,7 @@ const seed = [
   ['milo','milo','我是 Milo。輸入 ping 測試連線，或輸入「時間」查看台北時間。'],
   ['luna','luna','我是 Luna。傳一段文字，我會幫你算出字元數。']
 ]
-export const direct = (room:string) => room === 'milo' || room === 'luna'
+export {direct} from '../lib/mentions.ts'
 export const sleep = (ms:number) => new Promise<void>(done => setTimeout(done, ms))
 const pageSize = 80
 
@@ -91,10 +91,9 @@ export async function sendOnce(db:D1Database, room:string, author:'you'|'assista
 }
 
 export async function reply(db:D1Database, m:Msg) {
-  const command = commandText(m.body)
-  const author = direct(m.room) ? m.room : command.match(/@(milo|luna)\b/i)?.[1].toLowerCase()
-  if (!author) return
-  const text = command.replace(/@(milo|luna)\b/ig,'').trim()
+  const target = ruleReply(m.room, m.body)
+  if (!target) return
+  const {author, text} = target
   let body: string
   if (/^ping[!！?？]?$/i.test(text)) {
     body = 'Pong！已收到訊息 #'+m.id+'。'

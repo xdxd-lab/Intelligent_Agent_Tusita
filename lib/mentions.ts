@@ -21,3 +21,12 @@ export function commandText(body:string) {
 }
 
 export const mentionsDot = (body:string) => /@dot\b/i.test(commandText(body))
+
+export const direct = (room:string) => room === 'milo' || room === 'luna'
+
+// A private room always selects its own bot. In groups only the first real mention wins.
+export function ruleReply(room:string, body:string) {
+  const command = commandText(body)
+  const author = direct(room) ? room : command.match(/@(milo|luna)\b/i)?.[1].toLowerCase()
+  if (author) return {author, text:command.replace(/@(milo|luna)\b/ig,'').trim()}
+}
