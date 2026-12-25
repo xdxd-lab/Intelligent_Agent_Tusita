@@ -61,7 +61,11 @@ function ReplyRetry({m,online,refresh}:RetryProps){
   }
   const label=busy?'重試中…':'回覆失敗，重試'
   return <button className="reply-retry" tabIndex={-1} disabled={busy||!online} aria-busy={busy}
-    aria-label={'訊息 #'+m.id+' '+label+(online?'':'，目前離線')} onClick={retry}>
+    aria-label={'訊息 #'+m.id+' '+label+(online?'':'，目前離線')} onClick={e=>{
+      // The retry button becomes disabled and may disappear after a successful repair.
+      if(e.currentTarget===document.activeElement)e.currentTarget.closest('article')?.focus({preventScroll:true})
+      void retry()
+    }}>
     {busy?<LoaderCircle aria-hidden="true" size={16} className="spin"/>:<RotateCw aria-hidden="true" size={16}/>}
     {label}
   </button>
@@ -336,7 +340,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
       </div>
       {away&&readingDate&&!needle&&<span className="scroll-date" aria-hidden="true">{readingDate}</span>}
       {away&&<button className="jump" onClick={()=>{endSearch();gotoEnd()}} aria-label={unread?unread+' 則新訊息':'回到最新'}>
-        <ChevronDown size={17}/>{unread||null}<span>{unread?'則新訊息':'回到最新'}</span>
+        <ChevronDown size={17}/>{unread||null}<span>{unread?' 則新訊息':'回到最新'}</span>
       </button>}
     </div>
   </>

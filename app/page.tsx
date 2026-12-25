@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Menu, Search, Keyboard, ChevronDown, FileDown, PanelRightOpen, PanelRightClose, Download,
   Radio, SlidersHorizontal, Plus, Plug, Activity, MessageCircle, UsersRound,
@@ -71,6 +71,20 @@ export default function Page(){
   const {running,transport,selected}=space
   const dm=bots.includes(id)
   const layer=stack.at(-1)
+  // Release focus immediately. Keep the closed, inert surface only while its CSS exit runs.
+  const [previousLayer,setPreviousLayer]=useState<Layer>()
+  const surface=layer??previousLayer
+  useLayoutEffect(()=>{
+    if(layer){setPreviousLayer(layer);return}
+    if(!previousLayer)return
+    const animations=document.querySelector<HTMLDialogElement>('.dialog')?.getAnimations()||[]
+    if(!animations.length){setPreviousLayer(undefined);return}
+    let cancelled=false
+    void Promise.allSettled(animations.map(a=>a.finished)).then(()=>{
+      if(!cancelled)setPreviousLayer(undefined)
+    })
+    return ()=>{cancelled=true}
+  },[layer,previousLayer])
   const online=isOnline(transport)
   const tuning=configs[id]||{count:3,delay:1000}
   const open=useCallback((which:Layer)=>{
@@ -230,13 +244,13 @@ export default function Page(){
         status={dm?{rows,open:()=>open('status')}:undefined}
         connect={()=>open('mcp')} test={togglePanel} result={()=>open('result')} writer={writer}/>
     </main>
-    <aside className="desktop-panel" aria-label="測試與連線"><Panel {...panelProps}/></aside>
-    {layer==='left'?<Dialog title="聊天室選單" close={close} kind="drawer nav-drawer" notice={notice}>
+    <aside inert={panelClosed} className="desktop-panel" aria-label="測試與連線"><Panel {...panelProps}/></aside>
+    {surface==='left'?<Dialog key="left" closing={!layer} title="聊天室選單" close={close} kind="drawer nav-drawer" notice={notice}>
       <Sidebar {...sidebarProps} toggle={close} drawer/>
-    </Dialog>:layer==='right'?<Dialog title="自動對話測試" close={close} kind="drawer panel-drawer" notice={notice}>
+    </Dialog>:surface==='right'?<Dialog key="right" closing={!layer} title="自動對話測試" close={close} kind="drawer panel-drawer" notice={notice}>
       <Panel {...panelProps} drawer/>
-    </Dialog>:layer&&<Dialog key={layer} title={titles[layer][0]} icon={titles[layer][1]} close={close} kind={'modal-'+layer} notice={notice}>
-      {modals[layer]}
+    </Dialog>:surface&&<Dialog key={surface} closing={!layer} title={titles[surface][0]} icon={titles[surface][1]} close={close} kind={'modal-'+surface} notice={notice}>
+      {modals[surface]}
     </Dialog>}
     {!layer&&notice&&<Toast notice={notice}/>}
   </div>

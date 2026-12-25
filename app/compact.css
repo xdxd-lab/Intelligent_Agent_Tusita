@@ -9,7 +9,7 @@
   .actions{gap:2px}
   .participants{padding-right:11px;margin-right:2px}
   .quick-label{display:none}
-  .app .brand{gap:8px}
+  .app .brand{gap:var(--gap-sm)}
 }
 @media(max-width:1070px){
   .app{--left-size:246px;--right-size:0px;--space:clamp(1.25rem,3.2vw,2.6rem)}
@@ -90,14 +90,14 @@
   .drawer.panel-drawer{
     width:min(540px,100vw);height:fit-content;max-height:calc(var(--ime,100dvh) - var(--safe-t) - 16px);
     border-radius:26px 26px 0 0;margin:auto auto 0;padding-top:0;
-    animation:sheet-up .25s var(--ease);
+    --entry:translateY(98%);
   }
   .panel-drawer .panel-body{--gutter:20px;padding-top:0}
   .panel-drawer .panel-head{position:sticky;top:0;background:var(--panel);z-index:1;min-height:63px}
   .panel-drawer .panel-head .icon{margin-right:-6px}
   .panel-main{display:grid;grid-template-columns:minmax(104px,38%) minmax(0,1fr);align-items:center;column-gap:15px}
   .panel-main>*{grid-column:1/-1;min-width:0}
-  .panel-main .art-frame{grid-column:1;grid-row:1;border-radius:14px}
+  .panel-main .art-frame{grid-column:1;grid-row:1;border-radius:var(--radius-md)}
   .panel-main .scene{width:100%;height:100%;object-fit:cover}
   .panel-main .test-info{grid-column:2;grid-row:1;margin-top:0}
   .panel-main .test-title{margin:0 0 3px;gap:4px}
