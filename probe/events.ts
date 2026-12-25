@@ -11,13 +11,14 @@ export type EventEnv = {
   now?:()=>number
   sleep?:(ms:number)=>Promise<void>
 }
-type Row = {id:string; actor:string; generation:string; expires:number; sealed:string}
+export type Row = {id:string; actor:string; generation:string; expires:number; sealed:string}
 type Destination = {url:string; secret:string; verified:number; old?:string; rotateUntil?:number}
 const name = 'probe.test'
+export const dialogueEvent = 'dialogue.message'
 const encode = (s:string) => new TextEncoder().encode(s)
 const base64 = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes))
 const decode = (s:string) => Uint8Array.from(atob(s), c=>c.charCodeAt(0))
-const now = (env:EventEnv) => env.now?.() ?? Date.now()
+export const now = (env:EventEnv) => env.now?.() ?? Date.now()
 const random = () => crypto.randomUUID()
 const digest = async (s:string) => new Uint8Array(await crypto.subtle.digest('SHA-256',encode(s)))
 const schema = (properties:object) => ({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
@@ -25,7 +26,9 @@ const schema = (properties:object) => ({type:'object',properties,required:Object
 export function catalog(actor:string) {
   const inbox = {type:'string',const:actor}
   return {events:[{name,description:'本人收件匣的單次測試碼',delivery:['webhook'],
-    inputSchema:schema({inbox}),payloadSchema:schema({inbox,code:{type:'string',pattern:'^TEST-[0-9A-F]{8}$'}})}]}
+    inputSchema:schema({inbox}),payloadSchema:schema({inbox,code:{type:'string',pattern:'^TEST-[0-9A-F]{8}$'}})},
+    {name:dialogueEvent,description:'有新對話訊息，請以 read_dialogue 讀取本人收件匣。',delivery:['webhook'],
+      inputSchema:schema({inbox}),payloadSchema:schema({message_id:{type:'string',format:'uuid'}})}]}
 }
 
 async function key(env:EventEnv) {
@@ -88,6 +91,11 @@ async function post(env:EventEnv,d:Destination,id:string,eventId:string,body:str
   if (!await active()) return null
   return env.TRANSPORT.post(req,ips[0])
 }
+export async function postDialogue(env:EventEnv,row:Row,eventId:string,body:string,active:()=>Promise<boolean>) {
+  const destination = await open(await key(env),row)
+  return post(env,destination,row.id,eventId,body,active)
+}
+
 async function verify(env:EventEnv,d:Destination,id:string) {
   const challenge = random()
   const deadline = now(env)+10000
@@ -104,13 +112,14 @@ type Params = {name:string; arguments:{inbox:string}; delivery:{url:string;mode:
 export async function subscription(env:EventEnv,actor:string,p:Params,cancel:boolean) {
   const invalid = {error:{code:-32602,message:'Invalid subscription'}}
   const rejected = {error:{code:-32015,message:'CallbackEndpointError',data:{reason:'challenge_failed'}}}
-  if (p?.name!==name || p.arguments?.inbox!==actor || Object.keys(p.arguments).length!==1 ||
+  if ((p?.name!==name && p?.name!==dialogueEvent) || p.arguments?.inbox!==actor || Object.keys(p.arguments).length!==1 ||
       p.delivery?.mode!=='webhook' || typeof p.delivery.url!=='string' || p.cursor!=null) return invalid
+  const table = p.name===dialogueEvent ? 'dialogue_subscriptions' : 'probe_subscriptions'
   const {url,secret} = p.delivery
-  const id = 'sub_'+Array.from(await digest(JSON.stringify([actor,name,url,{inbox:actor}])),x=>x.toString(16).padStart(2,'0')).join('')
+  const id = 'sub_'+Array.from(await digest(JSON.stringify([actor,p.name,url,{inbox:actor}])),x=>x.toString(16).padStart(2,'0')).join('')
   const db = env.PROBE_DB
   if (cancel) {
-    await db.prepare('DELETE FROM probe_subscriptions WHERE actor=? AND id=?').bind(actor,id).run()
+    await db.prepare(`DELETE FROM ${table} WHERE actor=? AND id=?`).bind(actor,id).run()
     return {result:{}}
   }
   const ttl = p.ttlMs ?? 3600000
@@ -125,9 +134,9 @@ export async function subscription(env:EventEnv,actor:string,p:Params,cancel:boo
   // Never insert after a read: a concurrent cancellation must win the CAS.
   const reservation = random()
   const reserved = await db.prepare(
-    "INSERT OR IGNORE INTO probe_subscriptions(id,actor,generation,expires,sealed) VALUES(?,?,?,0,'')"
+    `INSERT OR IGNORE INTO ${table}(id,actor,generation,expires,sealed) VALUES(?,?,?,0,'')`
   ).bind(id,actor,reservation).run()
-  const prior = await db.prepare('SELECT * FROM probe_subscriptions WHERE id=? AND actor=?').bind(id,actor).first<Row>()
+  const prior = await db.prepare(`SELECT * FROM ${table} WHERE id=? AND actor=?`).bind(id,actor).first<Row>()
   if (!prior || (reserved.meta.changes && prior.generation!==reservation))
     return {error:{code:-32000,message:'Subscription changed, retry'}}
   const expected = prior.generation
@@ -146,17 +155,17 @@ export async function subscription(env:EventEnv,actor:string,p:Params,cancel:boo
     const expires = now(env)+Math.min(ttl,3600000)
     const generation = random()
     const sealed = await seal(k,{id,actor,generation,expires},d)
-    const saved = await db.prepare('UPDATE probe_subscriptions SET generation=?,expires=?,sealed=? WHERE id=? AND generation=?')
+    const saved = await db.prepare(`UPDATE ${table} SET generation=?,expires=?,sealed=? WHERE id=? AND generation=?`)
       .bind(generation,expires,sealed,id,expected).run()
     if (!saved.meta.changes) return {error:{code:-32000,message:'Subscription changed, retry'}}
     return {result:{id,refreshBefore:new Date(expires).toISOString(),cursor:null,truncated:false}}
   } finally {
-    if (reserved.meta.changes) await db.prepare('DELETE FROM probe_subscriptions WHERE id=? AND generation=? AND expires=0')
+    if (reserved.meta.changes) await db.prepare(`DELETE FROM ${table} WHERE id=? AND generation=? AND expires=0`)
       .bind(id,expected).run()
   }
 }
 
-// Only the local harness originates events. MCP writes are receipts, never triggers.
+// Only the local harness originates probe.test. write_probe records receipts without triggering events.
 export async function deliverProbe(env:EventEnv,actor:string,code:string) {
   if (!['A','B'].includes(actor) || !/^TEST-[0-9A-F]{8}$/.test(code)) throw Error('Invalid probe')
   const db = env.PROBE_DB

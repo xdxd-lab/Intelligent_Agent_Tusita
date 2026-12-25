@@ -3,17 +3,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Menu, Search, Keyboard, ChevronDown, FileDown, PanelRightOpen, PanelRightClose, Download,
   Radio, SlidersHorizontal, Plus, Plug, Activity, MessageCircle, UsersRound,
-  WifiOff, Palette, CircleHelp
+  WifiOff, Palette, CircleHelp, Settings2
 } from 'lucide-react'
 import { Avatar, Dialog, IconButton, RoomIcon, Toast, type Notice } from './Elements'
 import { Composer, type Writer } from './Composer'
+import { BotUsage, StatusSettings } from './StatusLine'
 import { Thread, MessageInfo } from './Thread'
 import { Panel, Result, TestHint, Network, type Tuning } from './Panel'
 import { Sidebar, Shortcuts, Members, Preferences, ExportRoom, NewRoom, Switcher, Connect } from './Navigation'
 import { useSpace, usePing } from './useSpace'
-import { api, bots, defaults, isOnline, stored, persist, type Modal, type Msg, type Prefs } from './model'
+import { api, bots, botUsage, defaults, isOnline, loadStatus, saveStatus, statusRows, stored, persist, type Modal, type Msg, type Prefs } from './model'
 
 const titles={
+  status:['狀態列設定',Settings2],
   shortcuts:['鍵盤快速鍵',Keyboard],new:['新增聊天室',Plus],switch:['尋找聊天室',Search],mcp:['連接 Dot',Plug],
   preferences:['外觀設定',Palette],export:['匯出對話',FileDown],members:['房間裡的 Bot',UsersRound],
   help:['接力傳訊說明',CircleHelp],network:['連線詳情',Activity],result:['測試詳情',Radio],message:['訊息詳情',MessageCircle]
@@ -91,7 +93,7 @@ export default function Page(){
     document.documentElement.dataset.keys=/Mac|iPhone|iPad|iPod/i.test(navigator.platform)?'apple':'ctrl'
     setPrefs({paper:paper==='stars'||paper==='squares'?paper:'plain',theme:theme==='light'||theme==='dark'?theme:'system',
       size:size==='large'?'large':'normal',density:density==='compact'?'compact':'normal',
-      motion:motion==='reduce'?'reduce':'system'})
+      motion:motion==='reduce'?'reduce':'system',status:loadStatus()})
     setSlim(stored('rail')==='slim')
     setHidden(stored('test')==='hidden')
     return ()=>{if(timer.current)clearTimeout(timer.current)}
@@ -130,8 +132,9 @@ export default function Page(){
   },[prefs.theme])
   function update(value:Prefs){
     setPrefs(value)
-    let success=true
-    for(const [key,v] of Object.entries(value)){
+    const {status,...appearance}=value
+    let success=saveStatus(status)
+    for(const [key,v] of Object.entries(appearance)){
       document.documentElement.dataset[key]=v
       if(!persist(key,v))success=false
     }
@@ -162,6 +165,7 @@ export default function Page(){
     finally{setWorking(false);space.refresh.current()}
   }
   const sidebarProps={space,id,select,open,drafts}
+  const rows=dm?statusRows(prefs.status,{transport,ms:ping.ms,room:space.loaded?selected:undefined,running,usage:botUsage(id)}):[]
   const panelProps={space,ping,tuning,setTuning:(value:Tuning)=>setConfigs(all=>({...all,[id]:value})),open,onTest:test,working,dismiss:close}
   const modals:Partial<Record<Modal,ReactNode>>={
     new:<NewRoom rooms={space.rooms} select={select}/>,
@@ -169,6 +173,7 @@ export default function Page(){
     shortcuts:<Shortcuts/>,
     mcp:<Connect space={space} notify={notify}/>,
     preferences:<Preferences prefs={prefs} update={update}/>,
+    status:<StatusSettings prefs={prefs.status} rows={rows} change={status=>update({...prefs,status})}/>,
     export:<ExportRoom space={space} notify={notify} close={close}/>,
     members:<Members space={space} select={select} open={open}/>,
     help:<TestHint/>,
@@ -186,11 +191,12 @@ export default function Page(){
         <IconButton label="聊天室選單" className="open-nav" onClick={()=>open('left')}><Menu/></IconButton>
         <div className="channel-mark">{dm?<Avatar id={id} size={42}/>:<RoomIcon id={id} size={23}/>}</div>
         <div className="channel-info">
-          <h1 title={label}>
+          <h1 title={label} className={dm?'dm-title':undefined}>
             <span className="room-title">{label}</span>
             <button className="room-members" onClick={()=>open('members')} aria-label={label+'，查看房間裡的 Bot'}>
               <span>{label}</span><ChevronDown size={16}/>
             </button>
+            {dm&&<BotUsage id={id}/>}
           </h1>
           <div className="subtitle">
             <i className={'status '+(online?'ok':transport==='離線'?'bad':'')}/>
@@ -215,6 +221,7 @@ export default function Page(){
       </div>}
       <Thread key={id} id={id} space={space} notify={notify} details={showMessage} members={()=>open('members')} quote={quote} writer={writer} search={search} endSearch={endSearch} jump={jump}/>
       <Composer id={id} space={space} onDrafts={setDrafts} notify={notify} onSent={()=>{setSearch(false);jump.current()}}
+        status={dm?{rows,open:()=>open('status')}:undefined}
         connect={()=>open('mcp')} test={togglePanel} result={()=>open('result')} writer={writer}/>
     </main>
     <aside className="desktop-panel" aria-label="測試與連線"><Panel {...panelProps}/></aside>

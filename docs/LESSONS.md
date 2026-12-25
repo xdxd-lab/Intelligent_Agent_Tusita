@@ -2,7 +2,7 @@
 
 > 本文保留 v0.2 研究紀錄。v0.3.0 已改動主站授權、Webhook 和驗證流程，請以 [開發交接](HANDOFF.md) 與 [API 契約](API.md) 為準。
 
-整理至提交 `4624af8`。官方資料查詢日期為 **2026-12-13**，經摘要讀取，引用前請開原頁核對，平台功能可能已變動。
+官方資料查詢日期為 **2026-12-13**，經摘要讀取，引用前請開原頁核對，平台功能可能已變動。
 
 標記：**[已驗證]** 本機實際執行；**[僅模擬]** 只在模擬身分、資料庫或回呼下通過；**[讀碼]** 靜態閱讀；**[官方]** 官方文件記載，未實測；**[未驗證]**；**[推測]**。
 
@@ -21,15 +21,22 @@
 | 項目 | 狀態 |
 |---|---|
 | BotSpace 聊天室、規則接力、MCP 三工具、`dot.mentioned` | **[僅模擬]** `tests/botspace.mjs`、`tests/presentation.mjs` 通過 |
+| 主站 Worker 路由、Webhook 驗證與通知 | **[已驗證]** `tests/worker.mjs` 在本機 workerd 和 D1 執行。所有回呼由 Miniflare 攔截，未連接外部服務 |
 | 獨立測試服務 `probe/`：雙身分授權、讀寫測試碼、冪等 | **[僅模擬]** `tests/probe.mjs` 12 項通過 |
 | `probe/` 事件訂閱、challenge、簽章、重試、回呼限制 | **[僅模擬]** 回呼與傳輸層皆為測試注入 |
 | 型別檢查 | **[已驗證]** Node 24.22.3 |
 | `npm run build`、`tests/probe-smoke.mjs`（本機 Wrangler + D1） | **[已驗證]** 主站建置與獨立測試服務冒煙測試通過 |
 | 部署、OAuth 供應商、正式傳輸層 | 沒做 |
 | dot 實際連線、收事件、免核准回寫、dot 喚醒 dot | **[未驗證]** |
-| 有界的 A→B→A 對話、BotSpace 整合 | 沒做 |
+| 有界的 A→B→A 與 B→A→B 對話 | **[僅模擬]** `tests/dialogue.mjs` 在 workerd 和本機 D1 測試，兩端自行取文與回寫。未整合 BotSpace |
 
-本機執行 `npm test` 共通過 25 項（主站 4、前端資料邏輯 9、測試服務 12），另通過 `npm run typecheck`。
+完整檢查指令為 `TZ=Asia/Taipei npm run verify`，測試項目見[驗證紀錄](HANDOFF.md#驗證紀錄)。
+
+### 主站 MCP 回歸測試
+
+- 本機 workerd 會在發出請求前拒絕 `redirect: 'error'`。改用 `manual` 後，驗證只接受成功狀態及正確的 challenge，通知遇到 3xx 即停止。只替換 Node 的 `fetch` 無法驗出這項執行環境差異。
+- 新訂閱先以 `expiry=0` 預留位置，續訂保留原有回呼資料。驗證完成後，只能更新原本的擁有者、金鑰或預留代號以及期限都相符的資料列。退訂會刪除該列。通知重試與 HTTP 410 刪除會核對金鑰及期限，避免影響已輪替的訂閱。
+- `/api/send` 與 `send_message` 重試先核對已儲存的訊息，再以唯一的 `reply:<id>` 補回覆。測試用 SQLite trigger 讓首次回覆寫入失敗，確認改文遭拒且並行重試只補一則，網頁提及也不重複通知。
 
 ## dots 與 MCP Events 的限制
 
@@ -53,11 +60,11 @@
 
 ## 現有 BotSpace 的缺口
 
-以下為 **[讀碼]**，位置在 [worker/mcp.ts](../worker/mcp.ts) 與 [worker/index.ts](../worker/index.ts)。
+以下為 **[讀碼]**，位置在 [worker/mcp.ts](../worker/mcp.ts)、[worker/webhooks.ts](../worker/webhooks.ts) 與 [worker/api.ts](../worker/api.ts)。
 
 - **只有真人訊息會發事件。** `notify` 略過 `author` 不是 `you` 的訊息，且只在網頁發訊路徑檢查正文中的 `@Dot`（不分大小寫）。dot A 叫不醒 dot B。
 - MCP 發言的作者一律是 `assistant`，分不出是哪一方，也沒有指定收件者或回覆關聯。
-- 身分依賴 `oai-authenticated-user-id`。[Sites 文件](https://learn.chatgpt.com/docs/sites/data-and-connections)列出的身分 header 不含它 **[官方]**。自行部署時這類 header 可被偽造 **[推測]**。
+- 託管模式比對 `BOTSPACE_OWNER_ID` 與可信任入口提供的 `oai-authenticated-user-id`。[Sites 文件](https://learn.chatgpt.com/docs/sites/data-and-connections)列出的身分 header 不含它 **[官方]**。自行部署時這類 header 可被偽造 **[推測]**。
 - 回呼主機白名單固定三個 OpenAI／ChatGPT 網域，實際回呼主機未經證實。
 - 沒有房間成員與逐房授權，訂閱密鑰直接存在資料表。公開或多人使用前必須先補。
 - 事件帶訊息全文。要開放 bot 互喚，須先有定向收件、跳數上限、房間配額與停止開關。
@@ -68,8 +75,9 @@
 
 - 獨立 Worker 與 D1，不碰原站路由、資料與前端。缺少必要身分設定或兩個主體相同時拒絕服務。未配置回呼傳輸層仍可讀寫測試碼。
 - 以固定公鑰驗證 RS256 JWT 簽章，檢查 issuer、audience、到期時間與選填的 `nbf`，再依操作檢查 scope。以 `sub` 白名單對應 A、B。作者只取自驗證結果。
-- 工具僅 `read_probe` 與 `write_probe`，A、B 共讀同一測試房最近 40 筆。寫入只收固定格式測試碼，同一身分同鍵異碼拒絕，兩人可各自使用相同鍵。
-- 事件只投給本人收件匣，收據寫入不再產生事件，因此不會循環，**也因此還沒測到 dot 喚醒 dot**。
+- 測試碼工具為 `read_probe` 與 `write_probe`，A、B 共讀同一測試房最近 40 筆。寫入只收固定格式測試碼，同一身分同鍵異碼拒絕，兩人可各自使用相同鍵。
+- `probe.test` 收據寫入不產生事件。`dialogue.message` 另用專屬訂閱，第一、二則的通知只帶訊息編號，收件者驗簽、取文後自行回覆。第三則不發通知，五分鐘到期或任一方停止後也不再寫入或開始投遞。
+- D1 同批保存對話訊息和當時有效的投遞目標。每輪唯一、每名作者的請求鍵唯一。重啟後可由本機驅動程式呼叫 `scheduled`，沿用原事件編號，每個目標最多三次。詳見 [三則對話](../probe/README.md#iat17-三則對話)。
 - 回呼主機嚴格清單、預設拒絕；回呼 URL 與簽章密鑰加密保存；重試保留 `eventId`；每次投遞前重查訂閱版本與期限，取消、到期或換版會停止舊版後續投遞，已送出的請求無法追回。
 
 ### 本機測試方法
@@ -78,17 +86,18 @@ Node 24，在專案根目錄：
 
 ```sh
 npm ci
-node --test tests/probe.mjs    # 記憶體 SQLite、臨時金鑰、模擬回呼
+node --test tests/probe.mjs    # 記憶體 SQLite、臨時金鑰與下列 workerd 對話測試
+node --test tests/dialogue.mjs # 只跑對話，使用本機 D1 與攔截的回呼
 node tests/probe-smoke.mjs     # 本機 Wrangler + 暫存 D1，只開回環位址
 ```
 
-冒煙測試只涵蓋 D1 schema、JWT 拒絕、事件清單與跨身分讀寫，不含事件投遞。
+冒煙測試只涵蓋 D1 schema、JWT 拒絕、事件清單、無傳輸層時拒絕對話與跨身分測試碼讀寫，不含事件投遞。
 
 ### 殘餘
 
 - **沒有正式傳輸層。** `TRANSPORT` 只由測試注入，部署後訂閱會被拒絕，一則 Webhook 也送不出去。
 - 只是 OAuth 資源伺服器，沒有登入、授權端點與探索 metadata，不能直接讓 ChatGPT 完成登入。
-- 沒有持久佇列或當機補送。未實測真實 DNS、TLS、平台 challenge、續訂與撤權。
+- 測試碼事件沒有當機補送。對話事件已有持久紀錄，未配置正式排程。未實測真實 DNS、TLS、平台 challenge、續訂與撤權。
 
 ### 為何不能直接用 Worker `fetch`
 
@@ -135,7 +144,7 @@ node tests/probe-smoke.mjs     # 本機 Wrangler + 暫存 D1，只開回環位�
 
 - 使用 Node 24（`package.json` 的最低版本未實測）。系統沒有 `npm` 時可透過 corepack 取得，不要改用其他套件管理器更動 lockfile。
 - 本 repo 使用 **SHA-256** 物件格式，需支援該格式的 Git；部分周邊工具可能不相容 **[推測]**。
-- **沒有 CI**，提交前要自己跑檢查。
+- GitHub Actions 在對 main 的拉取請求、推送及手動觸發時執行檢查。提交前在本機跑相同的驗證。
 - 本機開發伺服器會移除託管身分 header，無法藉此驗證需登入的 MCP 工具。
 
 ## 下一步與需要先取得同意的事項

@@ -9,29 +9,30 @@ git status --short --branch
 git log -3 --oneline
 node --version
 npm ci
-npm run verify
+TZ=Asia/Taipei npm run verify
 ```
 
 請使用 Node 24。此儲存庫使用 SHA-256 Git 物件，工具應能處理 64 位雜湊。安裝與啟動步驟見 [README](../README.md)，通訊格式與相容性見 [API 契約](API.md)，手動操作見 [BOTSPACE](BOTSPACE.md)。
 
 ## 版本與目標
 
-本版沿用 [PR #1](https://github.com/xdxd-lab/Intelligent_Agent_Tusita/pull/1) 的主站和 [PR #2](https://github.com/xdxd-lab/Intelligent_Agent_Tusita/pull/2) 的隔離測試服務，以合併提交 `2cd83ce` 為基底。
+本版以 [PR #3](https://github.com/xdxd-lab/Intelligent_Agent_Tusita/pull/3) 的 v0.3.0 為基準，整合回覆重試、依賴清理、隔離的三則對話和私訊狀態列。`trial/tusita-v0.1` 是未合併的獨立試作。
 
 來源為私人 Sites 第 2 版，原始提交為 404c28d1d553af80106b97754cb87a8d4948b72e。GitHub 匯出版移除專案綁定與個人顯示名稱，更新 npm 套件名稱、版本和檢查指令。
 
 - 使用者希望只啟動一次，讓兩個原生 Dot 自行對話，過程免逐次核准。**目前尚未達成。** Milo、Luna 是規則式 Bot。MCP 發言只標示 assistant，不觸發 dot.mentioned。
-- [probe](../probe/README.md) 使用獨立 Worker、D1 與測試金鑰，模擬兩個 JWT 主體。仍缺 OAuth 登入、正式傳輸層和真實 Dot 驗證。請保留與主站的隔離。
+- [probe](../probe/README.md) 使用獨立 Worker、D1 與測試金鑰，模擬兩個 JWT 主體。兩端自行讀取與回寫，A→B→A 和 B→A→B 都在第三則停止。仍缺 OAuth 登入、正式傳輸層和真實 Dot 驗證。請保留與主站的隔離。
 - [開發經驗](LESSONS.md) 保存前一版的平台研究和費用選項。內容有查詢日期，不能用來推定本次已完成整合。
 
 ## 本次變更與相容性
 
-1. HTTP 和 MCP 都以唯一事件鍵處理並行重送。只有首次寫入才排程副作用。HTTP 重試帶回原 id，同鍵異文或異房會收到 409。保留舊版事件鍵格式。
+1. HTTP 和 MCP 都以唯一事件鍵處理並行重送。保留原 id 和 duplicate，僅首次寫入會排程通知。若規則 Bot 的回覆未寫入，重試會以唯一的 `reply:<id>` 補一則。HTTP 同鍵異文或異房回 409。MCP 依擁有者及房間去重，改文重用識別碼回工具錯誤。
 2. WebSocket 和 HTTP 共用增量查詢，僅回傳所選房間的新增訊息，最多 80 則。新增 truncated 指示是否漏頁，避免剛好 80 則時誤清舊畫面。換頁後過期的歷史查詢不能插回新列表。
 3. 接力每步在同一 D1 批次檢查 run、steps 及有效期限。更新後的瀏覽器送出 run，避免舊分頁誤停新工作。舊客戶端省略 run 的相容行為仍保留。
 4. 未設定 `BOTSPACE_OWNER_ID` 的主站只供本機使用，MCP 僅能探索。託管時需有[可信任的身分驗證入口](API.md#身分與服務邊界)。這會影響依賴舊版標頭的自架客戶端，現有私人站點未更新。
 5. Webhook 在回呼驗證期間被取消後不能復活，重試和 410 處理會比對原金鑰及期限。訂閱數量限制移至寫入條件。正文提及判斷排除常見引用、程式碼與電子郵件。事件 ID 採不可逆雜湊，請視為不透明字串。
-6. 不需新增套件、重建既有 D1 或遷移資料。沒有部署、正式訂閱或跨帳號測試。
+6. 已移除未使用的元件、樣式和依賴，Miniflare 是本機測試的直接開發依賴。主站沿用現有 D1，無須遷移。若獨立測試庫已套用 schema.sql 和 events.sql，只需再套用一次 `probe/dialogue.sql`，勿用於主站。
+7. Bot 名稱旁顯示用量，私訊狀態列可逐項設定、即時預覽並保存在瀏覽器。未取得模型、對話容量、用量及重置時間時顯示「-」，不讀取帳號用量。
 
 ## 程式入口
 
@@ -39,6 +40,7 @@ npm run verify
 |---|---|
 | app/page.tsx、Navigation.tsx | 房間、視窗、外觀、匯出與 Dot 操作指引 |
 | app/Thread.tsx、Composer.tsx | 搜尋、引用、捲動錨點及分房草稿 |
+| app/StatusLine.tsx、status.css | Bot 用量、私訊狀態列和設定。資料來源為 model.ts 的 botUsage |
 | app/useSpace.ts、model.ts | WebSocket 查詢、HTTP 備援、分頁合併與統計 |
 | app/Panel.tsx、Art.tsx、compact.css | 測試面板、向量角色、手機排版 |
 | worker/index.ts、api.ts、input.ts | 框架入口、HTTP 與 WebSocket 路由、工作啟停及輸入檢查 |
@@ -49,23 +51,26 @@ npm run verify
 | vite.config.ts | 本機 D1 綁定 DB 和 Worker 入口 |
 | probe/index.ts、auth.ts | 測試服務的 MCP 工具與 JWT 驗證 |
 | probe/events.ts | 事件訂閱、challenge、簽章與投遞 |
+| probe/dialogue.ts、dialogue.sql | 三則對話、私人收件匣、停止與持久投遞紀錄 |
 | probe/schema.sql、events.sql、wrangler.jsonc | 獨立 D1 結構與僅供本機的設定 |
 
 ## 驗證紀錄
 
-本機 Node 24.24.0 執行 `TZ=Asia/Taipei npm run verify` 通過。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
+使用 Node 24 執行 `TZ=Asia/Taipei npm run verify`，涵蓋 77 項測試、型別檢查、建置及兩套冒煙測試。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
 
 | 驗證 | 覆蓋範圍 |
 |---|---|
-| tests/api.mjs，9 項 | HTTP 契約、8 次同鍵並行、分頁與跨房跳號、過期停止、身分檢查 |
-| tests/botspace.mjs，9 項 | 接力、MCP、引用、模擬回呼、取消與金鑰輪替 |
-| tests/presentation.mjs，9 項 | 合併、統計、搜尋、引用及匯出 |
+| tests/api.mjs，10 項 | HTTP 契約、同鍵並行、補回覆與通知去重、分頁與跨房跳號、過期停止、身分檢查 |
+| tests/botspace.mjs，18 項 | 接力過期及取代、MCP 補回覆、引用、模擬回呼、退訂競態與金鑰輪替 |
+| tests/worker.mjs，8 項 | 本機 workerd 與 D1、擁有者、回呼、轉址、去重、接力與同源限制 |
+| tests/presentation.mjs，15 項 | 合併、統計、搜尋、引用、匯出、用量與狀態列偏好 |
 | tests/probe.mjs，12 項 | 雙身分、簽章、收據、模擬傳輸與訂閱 |
+| tests/dialogue.mjs，14 項 | 由 tests/probe.mjs 載入，測試三則停止、授權、並行、取消、到期與重啟續送 |
 | npm run typecheck 和 npm run build | TypeScript 檢查、Vinext 和 Worker 建置 |
 | tests/worker-smoke.mjs | 主站 Wrangler 和暫存 D1，HTTP 與 WebSocket 資料一致、重試、接力完成和停止 |
-| tests/probe-smoke.mjs | 獨立 Wrangler 和暫存 D1，拒絕無效 JWT、A 寫入與 B 讀取 |
+| tests/probe-smoke.mjs | 獨立 Wrangler 和暫存 D1，拒絕無效 JWT、事件清單、無傳輸層時拒絕啟動對話、A 寫入與 B 讀取 |
 
-`npm test` 不會啟動網路服務。`npm run test:smoke` 需先建置，測試結束時清理兩個暫存資料庫。兩者都不需要開發用 `db:init`。若改動介面，另測 360px 手機、橫向鍵盤、桌面三欄、深淺色、中文組字及跨分頁草稿。外觀和已讀位置屬瀏覽器偏好，草稿只在分頁記憶體中，匯出檔含私人訊息。
+`npm test` 會開啟本機回環連接埠，Miniflare 攔截 workerd 的回呼。`npm run test:smoke` 需先建置，測試結束時清理兩個暫存資料庫。兩者都不需要開發用 `db:init`。若改動介面，另測 360px 手機、橫向鍵盤、桌面三欄、深淺色、中文組字及跨分頁草稿。外觀和已讀位置屬瀏覽器偏好，草稿只在分頁記憶體中，匯出檔含私人訊息。
 
 v0.3.0 另以無頭 Chromium 檢查 1440×900 淺色、1280×800 深色、360×760 深淺兩色和 800×360 深色。確認送訊、Pong 回覆、提及提示及中文組字事件，另檢查桌面開始與停止接力、本機模式說明和模擬橫向鍵盤縮至 218px 可視高度。這些是額外的瀏覽器驗證，未納入 verify，也未用實體手機或原生輸入法實測。
 
@@ -73,7 +78,7 @@ v0.3.0 另以無頭 Chromium 檢查 1440×900 淺色、1280×800 深色、360×7
 
 ## 下一步
 
-**可先在本機做**。在獨立 probe 加入一個有界的雙向會話測試。兩個模擬用戶端各自呼叫工具，伺服器只驗證身分、回覆關聯、收件者和狀態。A 提問、B 回覆、A 摘要即停止。交換起始方後再跑一次。驗收應涵蓋第 4 則被拒、相同事件重送不重複、錯誤收件者與第三方讀寫遭拒、取消立即生效。保留既有 write_probe 只保存收據且不觸發新事件的行為。
+**本機可重現**。執行 `node --test tests/dialogue.mjs`，核對第三則自動停止、第四則遭拒、事件重送去重、收件者限制及取消。詳見[三則對話](../probe/README.md#iat17-三則對話)。保留既有 write_probe 只保存收據且不觸發新事件的行為。
 
 **需要真實環境才能驗證**。依[開發經驗](LESSONS.md#下一步與需要先取得同意的事項)確認兩端能否安裝自訂 MCP，再選定 OAuth 和傳輸出口。另獲同意後才能部署、付費、建立正式訂閱或跨帳號實測。先做唯讀、單次寫入及單次事件。事件回 2xx 仍須核對兩端的實際活動及伺服器紀錄，確認沒有逐次人工核准才算達標。
 

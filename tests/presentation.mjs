@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
   parseReply, pingPoints, quotedMessage, relayStats, roomError, sampleStats,
-  speaker, toTranscript, withQuote
+  speaker, toTranscript, withQuote, botUsage, defaults, loadStatus, parseStatus, saveStatus, statusRows, statusValue, usageValue
 } from '../app/model.ts'
 
 const start=Date.parse('2026-12-12T15:59:59.000Z')
@@ -52,6 +52,84 @@ test('search matches a speaker or body and treats punctuation literally',()=>{
 test('only connected transports show the online indicator',()=>{
   for(const key of ['HTTP','WebSocket'])assert.equal(isOnline(key),true)
   for(const key of ['離線','連線中',''])assert.equal(isOnline(key),false)
+})
+const source={transport:'WebSocket',running:false,usage:botUsage('milo')}
+test('model, context, usage and reset times have no source and missing values are accessible',()=>{
+  for(const id of ['milo','luna','dot']){
+    const usage=botUsage(id)
+    assert.deepEqual(usage,{model:null,context:null,fiveHours:null,fiveReset:null,week:null,weekReset:null})
+    const rows=statusRows(defaults.status,{...source,usage,transport:'離線',ms:50})
+    assert.deepEqual(rows.map(row=>row.length),[5,3])
+    for(const {text,spoken} of rows.flat().slice(1)){
+      assert.equal(text,'-')
+      assert.equal(spoken,'無資料')
+    }
+    assert.deepEqual(rows[1].slice(1).map(x=>x.reset),[statusValue(null),statusValue(null)])
+    assert.ok(rows[1].every(x=>x.meter.level==='unknown'&&x.meter.used===null))
+  }
+})
+test('progress preserves a measured zero, thresholds and numbers, never estimates missing usage',()=>{
+  for(const [used,level] of [[0,'green'],[69,'green'],[70,'yellow'],[89,'yellow'],[90,'red'],[100,'red']]){
+    assert.deepEqual(usageValue(used),{text:used+'%',spoken:used+'%',meter:{used,level}})
+  }
+  for(const missing of [null,undefined,NaN,-1,101]){
+    assert.deepEqual(usageValue(missing),{text:'-',spoken:'無資料',meter:{used:null,level:'unknown'}})
+  }
+})
+test('each quota is independent and one switch controls both reset times',()=>{
+  for(const key of ['fiveHours','week']){
+    const usage={...source.usage,[key]:70,[key==='week'?'weekReset':'fiveReset']:'12:30'}
+    const rows=reset=>statusRows({...defaults.status,reset},{...source,usage})[1].slice(1)
+    const quotas=rows(true)
+    assert.equal(quotas.length,2)
+    for(const item of quotas){
+      assert.equal(item.text,item.key===key?'70%':'-')
+      assert.equal(item.reset.text,item.key===key?'12:30':'-')
+    }
+    assert.ok(rows(false).every(item=>item.reset===undefined))
+  }
+})
+test('status only shows active progress and distinguishes zero subscriptions from missing data',()=>{
+  const metrics=overrides=>statusRows(defaults.status,{...source,ms:18,...overrides})[0].map(item=>item.text)
+  const room={total:6,steps:2,subs:0}
+  assert.deepEqual(metrics({transport:'HTTP'}),['閒置','-','-','18 ms','-'])
+  assert.deepEqual(metrics({room}),['閒置','-','-','18 ms','0'])
+  assert.deepEqual(metrics({room,running:true}),['接力中','-','2 / 6 則','18 ms','0'])
+  for(const transport of ['連線中','離線']){
+    assert.deepEqual(metrics({transport,room,running:true}),[transport,'-','-','-','0'])
+  }
+})
+test('absent, legacy and invalid status fields default to enabled without losing valid choices',()=>{
+  assert.deepEqual(Object.values(defaults.status),Array(9).fill(true))
+  for(const raw of [null,'','{','null','[]','false','{}','{"week":"false","relay":0,"latency":null}']){
+    assert.deepEqual(parseStatus(raw),defaults.status)
+  }
+  assert.deepEqual(parseStatus('{"fiveHours":false,"weekReset":123,"unknown":true}'),{...defaults.status,fiveHours:false})
+})
+test('browser storage preserves choices, including all off and reopening one item',t=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  t.after(()=>{
+    if(original) Object.defineProperty(globalThis,'localStorage',original)
+    else delete globalThis.localStorage
+  })
+  const data=new Map()
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)
+  }})
+  assert.deepEqual(loadStatus(),defaults.status)
+  const choices={...defaults.status,connection:false,week:false,reset:false}
+  const reload=value=>{
+    assert.equal(saveStatus(value),true)
+    assert.deepEqual(JSON.parse(data.get('botspace-status')),value)
+    return loadStatus()
+  }
+  const visible=value=>statusRows(reload(value),source).flat().map(item=>item.key)
+  assert.deepEqual(visible(choices),['model','relay','latency','subscriptions','context','fiveHours'])
+  const hidden=Object.fromEntries(Object.keys(defaults.status).map(key=>[key,false]))
+  assert.deepEqual(visible(hidden),[])
+  assert.deepEqual(visible({...hidden,reset:true}),[])
+  assert.deepEqual(visible({...hidden,fiveHours:true}),['fiveHours'])
+  assert.equal(visible(defaults.status).length,8)
 })
 test('room validation matches the current server bounds before submit',()=>{
   assert.match(roomError('  milo ',[{label:'Milo'}]),/同名/)
