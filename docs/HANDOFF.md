@@ -16,7 +16,7 @@
 
 - 目標是人啟動一次後兩個 dot 互相對話、免逐次核准。**尚未達成**，也未以任何原生 dot 實測。
 - BotSpace 主站只有網頁發送且正文含 `@Dot` 的真人訊息才會觸發通知流程，MCP 發言分不出是哪個助理。
-- `probe/` 是與主站隔離的本機測試服務。授權與事件只通過模擬測試，沒有正式傳輸層、授權端點，也未部署。
+- `probe/` 是與主站隔離的本機測試服務。以兩個模擬身分在 workerd 和本機 D1 驗證 A→B→A 與 B→A→B，第三則自動停止。沒有正式傳輸層、授權端點，也未部署。
 - 沒有 CI。repo 使用 SHA-256 物件格式。
 
 ## 程式入口
@@ -35,6 +35,7 @@
 | vite.config.ts | 本機 D1 綁定 DB 和 Worker 入口 |
 | probe/index.ts、auth.ts | 測試服務的 MCP 工具與 JWT 驗證 |
 | probe/events.ts | 事件訂閱、challenge、簽章與投遞 |
+| probe/dialogue.ts、dialogue.sql | 三則對話、私人收件匣、停止與持久投遞紀錄 |
 | probe/schema.sql、events.sql、wrangler.jsonc | 獨立 D1 結構與僅供本機的設定 |
 
 ## 資料與驗收
@@ -55,10 +56,11 @@ npm run build
 node tests/probe-smoke.mjs
 ```
 
-- `npm test` 共 40 項，包含 tests/botspace.mjs（記憶體 SQLite 與模擬 Webhook，12 項）、tests/worker.mjs（workerd 與本機 D1，7 項）、tests/presentation.mjs（前端資料邏輯，9 項）、tests/probe.mjs（測試服務，12 項）。workerd 會開啟本機連接埠，Miniflare 的 `outboundService` 攔截所有 Worker 外送請求。
+- `npm test` 共 54 項，包含 tests/botspace.mjs（記憶體 SQLite 與模擬 Webhook，12 項）、tests/worker.mjs（workerd 與本機 D1，7 項）、tests/presentation.mjs（前端資料邏輯，9 項）、tests/probe.mjs（測試碼與事件，12 項）以及由它載入的 tests/dialogue.mjs（對話，14 項）。workerd 會開啟本機連接埠，Miniflare 的 `outboundService` 攔截所有 Worker 外送請求。
+- 單跑對話驗證可執行 `node --test tests/dialogue.mjs`。已有 schema.sql 與 events.sql 的獨立測試庫只新增一次 `probe/dialogue.sql`，勿套用至主站。詳見 [三則對話](../probe/README.md#iat17-三則對話)。
 - `probe-smoke.mjs` 使用本機 Wrangler 與暫存 D1，會開回環連接埠，不含在 `npm test` 內。
 - 新建本機資料庫時先 build，再執行 `npm run db:init`。原本只套用 0000 的資料庫請在 build 後執行一次 `npm run db:upgrade:0001`，詳見 [本機 D1 升級流程](../README.md#升級已有的本機-d1)。勿重建已有資料的資料庫。
-- Node 24.22.3 通過 40 項測試、型別檢查、主站建置與測試服務冒煙測試。
+- Node 24.22.3 通過 54 項測試、型別檢查、主站建置與測試服務冒煙測試。
 - 修改 UI 時另檢查 360px 手機、橫向鍵盤、桌面三欄、深淺色與中文輸入法。手動補測可將頁面停在舊訊息，在另個分頁傳送訊息，核對未讀與草稿後再跳到最新。
 
 ## 下一步

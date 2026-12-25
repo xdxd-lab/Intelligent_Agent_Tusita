@@ -94,7 +94,7 @@ try {
   const subjectA = 'probe-smoke-a'
   const subjectB = 'probe-smoke-b'
   const common = ['--config', config, '--local', '--persist-to', persist]
-  for (const file of ['probe/schema.sql', 'probe/events.sql']) {
+  for (const file of ['probe/schema.sql', 'probe/events.sql', 'probe/dialogue.sql']) {
     const result = await run(['d1', 'execute', 'tusita-probe-local', ...common, '--file', file], {capture:true})
     assert.equal(result.code, 0, `local D1 schema failed: ${result.output}`)
   }
@@ -129,7 +129,13 @@ try {
   assert.equal(bad.status, 401, 'wrong issuer must be rejected')
   const events = await makeCall('A', 'events/list', {})
   assert.equal(events.status, 200, 'authenticated events/list must be accepted')
-  assert.ok((await events.json()).result.events.length > 0)
+  const catalog = (await events.json()).result.events
+  assert.ok(catalog.some(item => item.name === 'probe.test'))
+  assert.ok(catalog.some(item => item.name === 'dialogue.message'))
+  const dialogue = await makeCall('A', 'tools/call', {
+    name:'start_dialogue', arguments:{body:'本機測試',request_id:'offline'},
+  })
+  assert.equal(dialogue.status, 503, 'no transport must disable dialogue writes')
 
   const write = await makeCall('A', 'tools/call', writeArgs('TEST-1234ABCD', 'smoke-write'))
   assert.equal(write.status, 200, 'valid JWT write must be accepted')
