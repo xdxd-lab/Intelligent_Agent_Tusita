@@ -37,9 +37,9 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
     if(url.origin+url.pathname===callback){
      callbacks.push(url)
      return cdp.send('Fetch.fulfillRequest',{requestId,responseCode:200,
-       responseHeaders:[{name:'Content-Type',value:'text/html'}],body:Buffer.from('<title>Mock callback</title>').toString('base64')})
+       responseHeaders:[{name:'Content-Type',value:'text/html'}],body:Buffer.from('<link rel="icon" href="data:,"><title>Mock callback</title>').toString('base64')})
     }
-    blocked.push(url.origin)
+    blocked.push(url.origin+url.pathname)
     return cdp.send('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'})
    })
    const screenshot=async(label,width,height)=>{

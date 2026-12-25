@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Menu, Search, Keyboard, ChevronDown, FileDown, PanelRightOpen, PanelRightClose, Download,
   Radio, SlidersHorizontal, Plus, Plug, Activity, MessageCircle, UsersRound,
@@ -23,9 +23,12 @@ const titles={
 
 type Layer=Modal|'left'|'right'
 function useCompactScreen(){
-  const [width,setWidth]=useState(1400)
+  const [screen,setScreen]=useState({phone:false,narrow:false})
   useEffect(()=>{
-    const sync=()=>setWidth(window.innerWidth)
+    const sync=()=>{
+      const short=innerHeight<=500
+      setScreen({phone:innerWidth<=740||short,narrow:innerWidth<=1070||short})
+    }
     const vv=window.visualViewport
     function fitKeyboard(){
       if(!vv)return
@@ -38,7 +41,7 @@ function useCompactScreen(){
     vv?.addEventListener('resize',fitKeyboard)
     return ()=>{removeEventListener('resize',sync);vv?.removeEventListener('resize',fitKeyboard)}
   },[])
-  return {phone:width<=740,narrow:width<=1070}
+  return screen
 }
 
 export default function Page(){
@@ -68,6 +71,20 @@ export default function Page(){
   const {running,transport,selected}=space
   const dm=bots.includes(id)
   const layer=stack.at(-1)
+  // Release focus immediately. Keep the closed, inert surface only while its CSS exit runs.
+  const [previousLayer,setPreviousLayer]=useState<Layer>()
+  const surface=layer??previousLayer
+  useLayoutEffect(()=>{
+    if(layer){setPreviousLayer(layer);return}
+    if(!previousLayer)return
+    const animations=document.querySelector<HTMLDialogElement>('.dialog')?.getAnimations()||[]
+    if(!animations.length){setPreviousLayer(undefined);return}
+    let cancelled=false
+    void Promise.allSettled(animations.map(a=>a.finished)).then(()=>{
+      if(!cancelled)setPreviousLayer(undefined)
+    })
+    return ()=>{cancelled=true}
+  },[layer,previousLayer])
   const online=isOnline(transport)
   const tuning=configs[id]||{count:3,delay:1000}
   const open=useCallback((which:Layer)=>{
@@ -100,7 +117,7 @@ export default function Page(){
   },[])
   useEffect(()=>{
     const onKey=(e:KeyboardEvent)=>{
-      if(e.isComposing||layer)return
+      if(e.isComposing||e.keyCode===229||layer)return
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
         e.preventDefault()
         open('switch')
@@ -171,7 +188,10 @@ export default function Page(){
     new:<NewRoom rooms={space.rooms} select={select}/>,
     switch:<Switcher space={space} select={select} drafts={drafts}/>,
     shortcuts:<Shortcuts/>,
-    mcp:<Connect space={space} notify={notify}/>,
+    mcp:<Connect space={space} notify={notify} returnToChat={()=>{
+      setStack([])
+      requestAnimationFrame(()=>document.getElementById('message-field')?.focus({preventScroll:true}))
+    }}/>,
     preferences:<Preferences prefs={prefs} update={update}/>,
     status:<StatusSettings prefs={prefs.status} rows={rows} change={status=>update({...prefs,status})}/>,
     export:<ExportRoom space={space} notify={notify} close={close}/>,
@@ -182,7 +202,7 @@ export default function Page(){
     message:selectedMsg&&<MessageInfo message={selectedMsg} notify={notify} quote={quote}/>
   }
   const panelClosed=hidden||narrow
-  const label=selected?.label||'Tusita'
+  const label=selected?.label||(transport==='離線'?'聊天室讀取失敗':'正在讀取聊天室')
   return <div className={'app'+(slim?' slim-nav':'')+(hidden?' hide-panel':'')}>
     <button className="skip" onClick={()=>document.getElementById('message-field')?.focus()}>跳至訊息輸入框</button>
     <aside className="desktop-nav" aria-label="空間導覽"><Sidebar {...sidebarProps} toggle={toggleNav} slim={slim}/></aside>
@@ -200,7 +220,7 @@ export default function Page(){
           </h1>
           <div className="subtitle">
             <i className={'status '+(online?'ok':transport==='離線'?'bad':'')}/>
-            {online?dm?'規則式測試 Bot':running?'接力中 · '+selected?.steps+' / '+selected?.total+' 則':'2 個測試 Bot 在線':transport==='離線'?'離線 · 正在重連':'正在連線'}
+            {online?dm?'測試 Bot（固定回覆）':running?'接力中 · '+selected?.steps+' / '+selected?.total+' 則':'Milo、Luna 在線':transport==='離線'?'離線 · 正在重連':'正在連線'}
           </div>
         </div>
         <div className="actions">
@@ -224,13 +244,13 @@ export default function Page(){
         status={dm?{rows,open:()=>open('status')}:undefined}
         connect={()=>open('mcp')} test={togglePanel} result={()=>open('result')} writer={writer}/>
     </main>
-    <aside className="desktop-panel" aria-label="測試與連線"><Panel {...panelProps}/></aside>
-    {layer==='left'?<Dialog title="聊天室選單" close={close} kind="drawer nav-drawer" notice={notice}>
+    <aside inert={panelClosed} className="desktop-panel" aria-label="測試與連線"><Panel {...panelProps}/></aside>
+    {surface==='left'?<Dialog key="left" closing={!layer} title="聊天室選單" close={close} kind="drawer nav-drawer" notice={notice}>
       <Sidebar {...sidebarProps} toggle={close} drawer/>
-    </Dialog>:layer==='right'?<Dialog title="自動對話測試" close={close} kind="drawer panel-drawer" notice={notice}>
+    </Dialog>:surface==='right'?<Dialog key="right" closing={!layer} title="自動對話測試" close={close} kind="drawer panel-drawer" notice={notice}>
       <Panel {...panelProps} drawer/>
-    </Dialog>:layer&&<Dialog key={layer} title={titles[layer][0]} icon={titles[layer][1]} close={close} kind={'modal-'+layer} notice={notice}>
-      {modals[layer]}
+    </Dialog>:surface&&<Dialog key={surface} closing={!layer} title={titles[surface][0]} icon={titles[surface][1]} close={close} kind={'modal-'+surface} notice={notice}>
+      {modals[surface]}
     </Dialog>}
     {!layer&&notice&&<Toast notice={notice}/>}
   </div>

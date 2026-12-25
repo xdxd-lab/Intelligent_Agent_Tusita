@@ -1,6 +1,6 @@
-import {displaySeats} from './seatNames'
-import { useMemo, useState, useEffect, useRef, useCallback } from 'react'
-import { api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Seat,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
+import {seatResolver} from './seatNames'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { acceptsRooms,clockChanged,replyWaitMs,unanswered,api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Seat,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
 const fresh=(id:string):Feed=>({id,loaded:false,items:[],older:false})
 const none:Msg[]=[]
 export function useSpace(id:string,notify:Notifier){
@@ -14,11 +14,23 @@ export function useSpace(id:string,notify:Notifier){
   const [paging,setPaging]=useState(false)
   const refresh=useRef(()=>{})
   const abort=useRef<AbortController|null>(null)
-  const log=useMemo(()=>feed.id===id?displaySeats(feed.items,seats):none,[feed,id,seats])
+  const resolveSeats=useMemo(()=>seatResolver(seats),[seats])
+  const log=useMemo(()=>feed.id===id?resolveSeats(feed.items):none,[feed,id,resolveSeats])
   const older=feed.id===id && feed.older
   const loaded=feed.id===id && feed.loaded
   const selected=rooms.find(r=>r.id===id)
   const running=!!selected&&selected.until_at>now
+  const pending=useMemo(()=>unanswered(log,selected),[log,selected])
+  const due=useRef(Infinity)
+  useEffect(()=>{
+    // Only wake the UI when another unanswered message crosses the retry threshold.
+    let next=Infinity
+    if(pending.size)for(const m of log){
+      const at=m.sent+replyWaitMs
+      if(pending.has(m.id)&&at>now&&at<next)next=at
+    }
+    due.current=next
+  },[pending,log,now])
   useEffect(()=>{
     try {setSeen(JSON.parse(stored('seen')||'{}')||{})} catch {}
     function sync(e:StorageEvent){
@@ -49,6 +61,7 @@ export function useSpace(id:string,notify:Notifier){
   useEffect(()=>{
     let disposed=false, last=0, socket:WebSocket|undefined,waiting=0, opened=false
     let active=false,seq=0,accepted=0,outgoing=0,fastUntil=0,reopenAt=0,failures=0,getting=0
+    let list:Room[]=[],version:string|undefined,displayTime=0
     let alarm:ReturnType<typeof setTimeout>
     const controller=new AbortController()
     abort.current=controller
@@ -59,14 +72,23 @@ export function useSpace(id:string,notify:Notifier){
       if(disposed||v.room!==id||n<accepted)return
       const newest=v.messages.at(-1)?.id||last
       if(newest<last)return
+      if(!acceptsRooms(v,version)){version=undefined;return}
       accepted=n
       opened=true
       setTransport(socket?.readyState===1?'WebSocket':'HTTP')
-      setNow(v.now)
-      if(v.seats)setSeats(old=>JSON.stringify(old)===JSON.stringify(v.seats)?old:v.seats!)
+      if(v.rooms){
+        list=v.rooms
+        version=v.roomsVersion
+        setRooms(list)
+        const roster=v.seats??[]
+        setSeats(old=>JSON.stringify(old)===JSON.stringify(roster)?old:roster)
+      }
+      if(v.rooms||v.messages.length||clockChanged(displayTime,v.now,list,due.current)){
+        displayTime=v.now
+        setNow(v.now)
+      }
       setMcpConfigured(v.mcpConfigured===true)
-      setRooms(prev=>JSON.stringify(prev)===JSON.stringify(v.rooms)?prev:v.rooms)
-      active=v.rooms.some(r=>r.until_at>v.now)
+      active=list.some(r=>r.until_at>v.now)
       last=newest
       setFeed(old=>applySnapshot(old,v))
     }
@@ -95,7 +117,8 @@ export function useSpace(id:string,notify:Notifier){
       const n=++seq
       getting++
       try{
-        const v=await api<Snapshot>('state?room='+encodeURIComponent(id)+(opened?'&after='+last:''),undefined,controller.signal)
+        const v=await api<Snapshot>('state?room='+encodeURIComponent(id)+(opened?'&after='+last:'')+
+          (version?'&roomsVersion='+encodeURIComponent(version):''),undefined,controller.signal)
         receive(v,n)
         connect()
       }catch{
@@ -109,7 +132,7 @@ export function useSpace(id:string,notify:Notifier){
       if(waiting){socket.close();void get();return}
       waiting=Date.now()
       outgoing=++seq
-      try{socket.send(JSON.stringify({room:id,after:last}))}catch{socket.close();void get()}
+      try{socket.send(JSON.stringify({room:id,after:last,roomsVersion:version}))}catch{socket.close();void get()}
     }
     function cycle(){
       if(disposed)return
@@ -154,7 +177,7 @@ export function useSpace(id:string,notify:Notifier){
     }catch(e){if(!signal.aborted)notify((e as Error).message,true)}
     finally{if(!signal.aborted)setPaging(false)}
   }
-  return {log,seats,rooms,selected,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
+  return {log,seats,rooms,selected,pending,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
 }
 export type Space=ReturnType<typeof useSpace>
 

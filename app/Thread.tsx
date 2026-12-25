@@ -1,8 +1,8 @@
-import { memo, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type MutableRefObject, type ReactNode } from 'react'
+import { memo, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
 import { Search, X, ChevronDown, ChevronUp, MoreHorizontal, Copy, Quote, WifiOff, RotateCw, Check, LoaderCircle, AtSign } from 'lucide-react'
 import { Avatar, IconButton } from './Elements'
 import { Orbit, Scene } from './Art'
-import { api, isOnline, unanswered, replyDue, retryRequest, replyWaitMs, persist, stored, bots, date, clock, copyText, matchMessage, parseReply, speaker, isRun, type Notifier, type Msg } from './model'
+import { api, isOnline, replyDue, retryRequest, replyWaitMs, persist, stored, bots, date, clock, copyText, matchMessage, parseReply, speaker, isRun, type Notifier, type Msg } from './model'
 import type { Space } from './useSpace'
 import type { Writer } from './Composer'
 
@@ -60,30 +60,34 @@ function ReplyRetry({m,online,refresh}:RetryProps){
     }
   }
   const label=busy?'重試中…':'回覆失敗，重試'
-  return <button className="reply-retry" disabled={busy||!online} aria-busy={busy}
-    aria-label={'訊息 #'+m.id+' '+label+(online?'':'，目前離線')} onClick={retry}>
+  return <button className="reply-retry" tabIndex={-1} disabled={busy||!online} aria-busy={busy}
+    aria-label={'訊息 #'+m.id+' '+label+(online?'':'，目前離線')} onClick={e=>{
+      // The retry button becomes disabled and may disappear after a successful repair.
+      if(e.currentTarget===document.activeElement)e.currentTarget.closest('article')?.focus({preventScroll:true})
+      void retry()
+    }}>
     {busy?<LoaderCircle aria-hidden="true" size={16} className="spin"/>:<RotateCw aria-hidden="true" size={16}/>}
     {label}
   </button>
 }
 
-type RowProps=RetryProps&{failed:boolean;keyText:string;highlighted:boolean;newDay:string;details:(m:Msg)=>void;notify:Notifier;quote:(m:Msg)=>void}
-const Row=memo(function Row({m,failed,online,refresh,keyText,highlighted,newDay,details,notify,quote}:RowProps){
+type RowProps=RetryProps&{active:boolean;failed:boolean;keyText:string;highlighted:boolean;newDay:string;details:(m:Msg)=>void;notify:Notifier;quote:(m:Msg)=>void}
+const Row=memo(function Row({m,active,failed,online,refresh,keyText,highlighted,newDay,details,notify,quote}:RowProps){
   const mine=m.author==='you'
   const bot=bots.includes(m.author)
   const who=speaker(m)
   const reply=parseReply(m)
   return <div>
     {newDay&&<div className="day"><span>{newDay}</span></div>}
-    <article data-msg={m.id} className={(mine?'mine ':'')+(highlighted?'hit':'')} aria-label={who+' '+date(m.sent)+' '+clock(m.sent)}>
-      <Avatar id={m.author}/>
+    <article data-msg={m.id} tabIndex={active?0:-1} aria-describedby="message-keys" className={(mine?'mine ':'')+(highlighted?'hit':'')} aria-label={who+' '+date(m.sent)+' '+clock(m.sent)}>
+      <Avatar id={m.author} avatar={m.seatAvatar}/>
       <div className="message">
         <div className="byline">
           <b>{highlight(who,keyText)}</b>
           {bot&&<span className={'bot-label '+m.author}>BOT</span>}
-          <time dateTime={new Date(m.sent).toISOString()} title={new Date(m.sent).toLocaleString('zh-TW')}>{clock(m.sent)}</time>
+          <time dateTime={new Date(m.sent).toISOString()} title={date(m.sent)+' '+clock(m.sent)}>{clock(m.sent)}</time>
           {mine&&<Check size={15} aria-label="已儲存"/>}
-          <IconButton label={'訊息選項 #'+m.id} className="touch-options" onClick={()=>details(m)}><MoreHorizontal size={18}/></IconButton>
+          <IconButton tabIndex={-1} label={'訊息選項 #'+m.id} className="touch-options" onClick={()=>details(m)}><MoreHorizontal size={18}/></IconButton>
         </div>
         <div className="bubble" dir="auto">
           {reply&&<blockquote className="quoted">
@@ -92,9 +96,9 @@ const Row=memo(function Row({m,failed,online,refresh,keyText,highlighted,newDay,
           </blockquote>}
           <span className={m.body.length<80?'short-copy':undefined}>{body(reply?.text??m.body,keyText,isRun(m))}</span>
           <div className="message-buttons">
-            <IconButton label="複製訊息" onClick={()=>void copyText(m.body,notify)}><Copy size={16}/></IconButton>
-            <IconButton label="引用訊息" onClick={()=>quote(m)}><Quote size={16}/></IconButton>
-            <IconButton label="訊息詳情" onClick={()=>details(m)}><MoreHorizontal size={17}/></IconButton>
+            <IconButton tabIndex={-1} label="複製訊息" onClick={()=>void copyText(m.body,notify)}><Copy size={16}/></IconButton>
+            <IconButton tabIndex={-1} label="引用訊息" onClick={()=>quote(m)}><Quote size={16}/></IconButton>
+            <IconButton tabIndex={-1} label="訊息詳情" onClick={()=>details(m)}><MoreHorizontal size={17}/></IconButton>
           </div>
         </div>
         {failed&&<ReplyRetry m={m} online={online} refresh={refresh}/>}
@@ -105,8 +109,8 @@ const Row=memo(function Row({m,failed,online,refresh,keyText,highlighted,newDay,
 
 export function MessageInfo({message:m,notify,quote}:{message:Msg;notify:Notifier;quote:(m:Msg)=>void}){
   return <>
-    <div className="message-meta"><Avatar id={m.author} size={38}/><span><b>{speaker(m)}</b>
-      <small>{new Date(m.sent).toLocaleString('zh-TW')} · #{m.id}</small></span></div>
+    <div className="message-meta"><Avatar id={m.author} avatar={m.seatAvatar} size={38}/><span><b>{speaker(m)}</b>
+      <small>{date(m.sent)+' '+clock(m.sent)} · #{m.id}</small></span></div>
     <div className="prompt">{m.body}</div>
     <div className="message-options">
       <button className="secondary" onClick={()=>quote(m)}><Quote size={17}/>引用</button>
@@ -124,6 +128,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
   const [key,setKey]=useState('')
   const [welcome,setWelcome]=useState(()=>stored('welcome')!=='hidden')
   const [index,setIndex]=useState(0)
+  const [active,setActive]=useState<number>()
   const [away,setAway]=useState(false)
   const [unread,setUnread]=useState(0)
   const viewport=useRef<HTMLDivElement>(null)
@@ -135,9 +140,33 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
   const needle=search?key.trim():''
   const at=useRef<{first:number;offset:number}|null>(null)
   const matches=useMemo(()=>needle?log.filter(m=>matchMessage(m,needle)):[],[needle,log])
-  const pending=useMemo(()=>unanswered(log,space.selected),[log,space.selected])
+  const pending=space.pending
   const total=matches.length
   const hit=matches[total-1-index]?.id
+  const focusId=log.some(m=>m.id===active)?active:hit??last
+  function navigate(e:KeyboardEvent<HTMLDivElement>){
+    if(e.nativeEvent.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+    const target=e.target as HTMLElement
+    const row=target.closest<HTMLElement>('article[data-msg]')
+    if(!row)return
+    const index=log.findIndex(m=>m.id===Number(row.dataset.msg))
+    if(index<0)return
+    if(e.key==='Enter'&&target===row){
+      e.preventDefault()
+      details(log[index])
+    }else if(e.key==='ArrowUp'||e.key==='ArrowDown'||e.key==='Home'||e.key==='End'){
+      e.preventDefault()
+      const next=e.key==='Home'?first:e.key==='End'?last:log[index+(e.key==='ArrowUp'?-1:1)]?.id
+      if(next)viewport.current?.querySelector<HTMLElement>('[data-msg="'+next+'"]')?.focus()
+    }else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+      e.preventDefault()
+      const actions=[row,...Array.from(row.querySelectorAll<HTMLButtonElement>('button:enabled')).filter(b=>b.getClientRects().length)]
+      actions[(actions.indexOf(target)+(e.key==='ArrowLeft'?-1:1)+actions.length)%actions.length].focus()
+    }else if(e.key==='Escape'&&target!==row){
+      e.stopPropagation()
+      row.focus()
+    }
+  }
   const today=date(space.now)
   const dayBreaks=useMemo(()=>{
     let previous=''
@@ -172,7 +201,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
     const label=date(Date.parse(iso))
     setReadingDate(label===today?'今天':label)
     if(hideDate.current)clearTimeout(hideDate.current)
-    hideDate.current=setTimeout(()=>setReadingDate(''),1100)
+    hideDate.current=setTimeout(()=>setReadingDate(''),600)
   },[today])
   useEffect(()=>()=>{if(hideDate.current)clearTimeout(hideDate.current)},[])
   const gotoEnd=useCallback(()=>{
@@ -242,13 +271,16 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
     observer.observe(match)
     return ()=>observer.disconnect()
   },[hit,search,capture])
+  const previousTop=useRef(0)
   function onScroll(){
     const el=viewport.current
     if(!el)return
     const near=el.scrollHeight-el.scrollTop-el.clientHeight<=42
     pinned.current=near||onlyIntro
     setAway(!near&&!onlyIntro)
-    if(!near&&!onlyIntro)capture(!needle&&el.scrollTop>42&&log.length>12)
+    const fast=Math.abs(el.scrollTop-previousTop.current)>32
+    previousTop.current=el.scrollTop
+    if(!near&&!onlyIntro)capture(fast&&!needle&&el.scrollTop>42&&log.length>12)
     else{reading.current=null;setReadingDate('')}
     if(near&&!document.hidden&&!needle){setUnread(0);markRead(id,last)}
   }
@@ -265,7 +297,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
       <input autoFocus aria-label="搜尋已載入的訊息" placeholder="搜尋已載入的訊息" maxLength={120}
         value={key} onChange={e=>{setIndex(0);setKey(e.target.value)}}
         onKeyDown={e=>{
-          if(e.nativeEvent.isComposing)return
+          if(e.nativeEvent.isComposing||e.keyCode===229)return
           if(e.key==='Escape'){endSearch();e.stopPropagation()}
           if(e.key==='Enter'&&total){e.preventDefault();setIndex((index+(e.shiftKey?-1:1)+total)%total)}
         }}/>
@@ -274,8 +306,13 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
       <IconButton label="較新的結果" disabled={total<2} onClick={()=>setIndex((index-1+total)%total)}><ChevronDown size={18}/></IconButton>
       <IconButton label="關閉搜尋" onClick={endSearch}><X size={18}/></IconButton>
     </div>{needle&&!total&&<div className="no-result">目前的訊息中沒有相符內容。{older&&<button disabled={paging} onClick={earlier}>載入更早訊息</button>}</div>}</div>}
+    <span className="status-sr" id="message-keys">上下鍵選訊息，Enter 查看詳情，左右鍵選操作，Esc 回到訊息。</span>
     <div className="read-area">
-      <div className="thread" ref={viewport} onScroll={onScroll} role="region" aria-label="訊息紀錄" tabIndex={0}>
+      <div className="thread" ref={viewport} onScroll={onScroll} role="region" aria-label="訊息紀錄" tabIndex={-1}
+        onKeyDown={navigate} onFocus={e=>{
+          const row=e.target.closest<HTMLElement>('article[data-msg]')
+          if(row)setActive(Number(row.dataset.msg))
+        }}>
         <div className="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="對話">
           {welcome&&!search&&id==='lobby'&&loaded&&log.length===3&&onlyIntro&&
             <div className="welcome">
@@ -296,13 +333,15 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
           {!loaded&&transport==='離線'&&<div className="empty"><WifiOff size={32}/><h2>暫時無法讀取訊息</h2><p>連線恢復後會自動更新。</p>
             <button className="secondary" onClick={()=>space.refresh.current()}><RotateCw size={16}/>再試一次</button>
           </div>}
-          {log.map((m,i)=><Row key={m.id} m={m} keyText={needle} highlighted={m.id===hit} quote={quote}
+          {log.map((m,i)=><Row key={m.id} m={m} active={focusId===m.id} keyText={needle} highlighted={m.id===hit} quote={quote}
             failed={pending.has(m.id)&&replyDue(m,space.now)} online={isOnline(transport)} refresh={space.refresh}
             details={details} notify={notify} newDay={dayBreaks[i]}/>)}
         </div>
       </div>
       {away&&readingDate&&!needle&&<span className="scroll-date" aria-hidden="true">{readingDate}</span>}
-      {away&&<button className="jump" onClick={()=>{endSearch();gotoEnd()}}><ChevronDown size={17}/>{unread?unread+' 則新訊息':'回到最新'}</button>}
+      {away&&<button className="jump" onClick={()=>{endSearch();gotoEnd()}} aria-label={unread?unread+' 則新訊息':'回到最新'}>
+        <ChevronDown size={17}/>{unread||null}<span>{unread?' 則新訊息':'回到最新'}</span>
+      </button>}
     </div>
   </>
 }

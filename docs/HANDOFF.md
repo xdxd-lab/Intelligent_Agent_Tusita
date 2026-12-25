@@ -42,6 +42,12 @@ TZ=Asia/Taipei npm run verify
 8. [訊息旁的重試](TUSITA.md#訊息旁的重試)與輸入框的送達重試分開。前後端共用 `ruleReply`。以伺服器快照時間減去送出時間，滿 5 秒才檢查缺少的 `reply:<id>`。這段時間涵蓋兩次前景閒置查詢。回覆可能只是延遲，請保留原識別碼及後端去重。HTTP 收據只確認原訊息已寫入，重試後仍要等回覆出現在紀錄中。
 9. 訊息依寫入順序追加，回覆一定在原訊息之後。僅在列表尾端與該房間最新編號一致時判斷。增量漏頁時捨棄斷點前的內容，再從目前首筆往前連續載入。不可用全域編號差距推斷漏頁。
 
+## 長對話與輪詢
+
+- 訊息工具列以透明度淡入，不讓每列建立位移合成層。保留實際列高供歷史分頁、搜尋及閱讀位置使用。
+- HTTP 與 WebSocket 使用同一份 roomsVersion。伺服器依查詢當下的房名、最新訊息、接力、有效訂閱及到期狀態比對，未提供版本仍回完整清單。訂閱以房間彙總後左連接，沒有新增索引或遷移。
+- 每次查詢繼續判斷接力頻率。畫面只在清單或訊息改變、接力到期、缺回覆滿五秒或跨日等狀態變化時更新時間。新分頁與切房重新取得清單，過期的並行回應不得覆蓋現有清單。
+
 ## 程式入口
 
 | 路徑 | 責任 |
@@ -64,14 +70,15 @@ TZ=Asia/Taipei npm run verify
 
 ## 驗證紀錄
 
-使用 Node 24 執行 `TZ=Asia/Taipei npm run verify`，涵蓋 81 項測試、型別檢查、建置及兩套冒煙測試。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
+使用 Node 24 執行 `TZ=Asia/Taipei npm run verify`，涵蓋 101 項測試、型別檢查、建置及兩套冒煙測試。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
 
 | 驗證 | 覆蓋範圍 |
 |---|---|
-| tests/api.mjs，11 項 | HTTP 契約、同鍵並行、補回覆與通知去重、分頁與跨房跳號、過期停止、身分檢查 |
+| tests/admin.mjs、tests/oauth.mjs、tests/seat-names.mjs | 管理者、授權、席位、同步省略與引用 |
+| tests/api.mjs | HTTP 契約、同鍵並行、補回覆與通知去重、分頁與跨房跳號、過期停止、身分檢查 |
 | tests/botspace.mjs，19 項 | 產品與版本一致性、接力過期及取代、MCP 補回覆、引用、模擬回呼、退訂競態與金鑰輪替 |
 | tests/worker.mjs，8 項 | 本機 workerd 與 D1、擁有者、回呼、轉址、去重、接力與同源限制 |
-| tests/presentation.mjs，17 項 | 缺回覆與漏頁判斷、合併、統計、搜尋、引用、匯出、用量與狀態列偏好 |
+| tests/presentation.mjs | 缺回覆與漏頁判斷、合併、統計、搜尋、引用、匯出、用量與狀態列偏好 |
 | tests/probe.mjs，12 項 | 雙身分、簽章、收據、模擬傳輸與訂閱 |
 | tests/dialogue.mjs，14 項 | 由 tests/probe.mjs 載入，測試三則停止、授權、並行、取消、到期與重啟續送 |
 | npm run typecheck 和 npm run build | TypeScript 檢查、Vinext 和 Worker 建置 |

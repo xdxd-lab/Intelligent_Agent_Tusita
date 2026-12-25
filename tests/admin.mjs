@@ -197,3 +197,27 @@ for(const change of [{enabled:false},{revoke:true}]){
     assert.equal(sql.prepare("SELECT count(*) n FROM messages WHERE event='race'").get().n,0)
   })
 }
+
+test('seat metadata and room list are versioned together for each tab',async t=>{
+  const {call,migrate}=fixture(t)
+  migrate()
+  await call('/api/admin/setup',{setupCode,password})
+  const login=await call('/api/admin/login',{password})
+  const cookie=login.headers.get('set-cookie').split(';')[0]
+  const state=async(version='')=>(await call('/api/state?roomsVersion='+version,undefined,cookie)).json()
+  let current=await state()
+  assert.equal(current.seats.length,4)
+  const old=current.roomsVersion
+  for(const change of [{name:'星 光'},{enabled:true},{avatar:'pink'},{enabled:false}]){
+    const idle=await state(current.roomsVersion)
+    assert.ok(!('rooms' in idle)&&!('seats' in idle))
+    assert.equal((await call('/api/seats',{id:'dot1',...change},cookie)).status,200)
+    const next=await state(current.roomsVersion)
+    assert.notEqual(next.roomsVersion,current.roomsVersion)
+    assert.deepEqual(next.rooms,current.rooms)
+    assert.deepEqual(next.seats[0],{...current.seats[0],...change})
+    current=next
+  }
+  assert.deepEqual((await state(old)).seats,current.seats)
+  assert.deepEqual((await state()).rooms,current.rooms)
+})

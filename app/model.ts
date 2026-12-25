@@ -1,16 +1,18 @@
 import {ruleReply} from '../lib/mentions.ts'
 import type { Msg as StoredMessage, Room } from '../worker/core'
 import type { Seat } from '../worker/seats'
-export type Msg=StoredMessage & {seatName?:string}
+export type Msg=StoredMessage & {seatName?:string;seatAvatar?:string;quoteName?:string}
 export type { Seat, Room }
 export const bots = ['milo', 'luna']
-export const names: Record<string, string> = { milo: 'Milo', luna: 'Luna', assistant: 'MCP 助理', you: '我', dot: 'Dot' }
+export const names: Record<string, string> = { milo: 'Milo', luna: 'Luna', assistant: 'AI 助理', you: '我', dot: 'Dot' }
 const timeFormat=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const dayFormat=new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'numeric',day:'numeric'})
 export const clock = (t:number) => timeFormat.format(t)
 export const date = (t:number) => dayFormat.format(t)
 export const isRun = (m:Msg) => /^[a-f0-9-]{36}:\d+$/.test(m.event)
-export const speaker = (m:Msg) => m.seatName || names[m.author] || m.author
+const legacyAssistant='MCP 助理'
+const authorName=(author:string)=>author===legacyAssistant?names.assistant:names[author]||author
+export const speaker = (m:Msg) => m.seatName || authorName(m.author)
 export const isOnline = (via:string) => via === 'WebSocket' || via === 'HTTP'
 export type Connection = '連線中'|'WebSocket'|'HTTP'|'離線'
 export type Modal = 'shortcuts'|'new'|'preferences'|'status'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'
@@ -95,7 +97,10 @@ export function roomError(label:string,rooms:Pick<Room,'label'>[]){
 }
 export function matchMessage(m:Msg, key:string) {
   const k=key.trim().toLocaleLowerCase()
-  return !k || speaker(m).toLocaleLowerCase().includes(k) || m.body.toLocaleLowerCase().includes(k)
+  const who=speaker(m)
+  return !k || who.toLocaleLowerCase().includes(k) || m.body.toLocaleLowerCase().includes(k)
+    || !!m.quoteName?.toLocaleLowerCase().includes(k)
+    || (who===names.assistant&&legacyAssistant.toLocaleLowerCase().includes(k))
 }
 export function mergeMessages(before:Msg[],incoming:Msg[]){
   if(!incoming.length)return before
@@ -106,7 +111,18 @@ export function mergeMessages(before:Msg[],incoming:Msg[]){
   return fresh.length?before.concat(fresh).sort((a,b)=>a.id-b.id):before
 }
 export type Feed = {id:string; loaded:boolean; items:Msg[]; older:boolean}
-export type Snapshot = {seats?:Seat[]; rooms:Room[]; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+export type Snapshot = {seats?:Seat[]; rooms?:Room[]; roomsVersion?:string; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+
+// A concurrent response may omit a list that a newer request has already replaced.
+// Reject the entire delta in that case and ask for the full list on the next poll.
+export function acceptsRooms(update:Snapshot,version?:string){
+  return !!update.rooms || !!version && update.roomsVersion===version
+}
+
+export function clockChanged(previous:number, now:number, rooms:Room[], replyAt:number){
+  return !previous || date(previous)!==date(now) || previous<replyAt && now>=replyAt ||
+    rooms.some(room=>(room.until_at>previous)!==(room.until_at>now))
+}
 
 export function applySnapshot(old:Feed, update:Snapshot):Feed {
   const {room, messages} = update
@@ -177,6 +193,20 @@ export async function copyText(value:string,notify:Notifier){
     return true
   }catch{notify('無法使用剪貼簿，請選取文字後複製。',true);return false}
 }
+export class RequestError extends Error {
+  status:number
+  constructor(status:number,message:string){
+    super(message)
+    this.status=status
+  }
+}
+export function deliveryError(error:unknown){
+  // A timeout or server failure may follow a successful write. Preserve the key.
+  if(error instanceof RequestError&&error.status>=400&&error.status<500&&error.status!==408){
+    return {message:'沒有送出：'+error.message,retry:false}
+  }
+  return {message:'尚未確認送達，草稿已保留。',retry:true}
+}
 export async function api<T=unknown>(path:string,body?:object,signal?:AbortSignal):Promise<T>{
   const controller=new AbortController()
   const cancel=()=>controller.abort()
@@ -188,10 +218,13 @@ export async function api<T=unknown>(path:string,body?:object,signal?:AbortSigna
       method:body?'POST':'GET',cache:'no-store',signal:controller.signal,
       ...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})
     })
-    if(!r.headers.get('content-type')?.includes('json'))throw Error('無法連線，請確認登入狀態並重新整理。')
-    const v=await r.json() as T & {error?:string}
-    if(!r.ok)throw Error(v.error||'暫時無法連線')
-    return v
+    const json=r.headers.get('content-type')?.includes('json')
+    if(!r.ok){
+      const reason=json?(await r.json().catch(()=>null) as {error?:unknown}|null)?.error:null
+      throw new RequestError(r.status,typeof reason==='string'&&reason.trim()?reason:'請確認登入狀態與訊息內容。')
+    }
+    if(!json)throw Error('無法連線，請確認登入狀態並重新整理。')
+    return await r.json() as T
   }catch(e){
     if(e instanceof TypeError||controller.signal.aborted)throw Error('連線中斷或逾時，請稍後重試。')
     throw e
@@ -204,6 +237,7 @@ export const historyPage=(room:string,before:number,signal?:AbortSignal)=>api<Ms
 export function toTranscript(label:string,all:Msg[]){
   return [label,'',...all.map(m=>'['+date(m.sent)+' '+clock(m.sent)+'] '+speaker(m)+'\n'+m.body+'\n')].join('\n')
 }
+export const relayTime=(ms:number)=>(ms/1000).toFixed(1)+' 秒'
 export const asSeconds=(ms:number)=>Number((ms/1000).toFixed(2))+' 秒'
 
 // The chart uses a fixed 360 × 116 viewBox, with a ten-pixel horizontal inset.
@@ -232,7 +266,7 @@ export function withQuote(text:string,quote?:Quoted){
 }
 export function parseReply(m:Msg){
   if(m.author!=='you')return null
-  const match=/^「(Milo|Luna|MCP 助理|我|Dot|dot[1-4]) #([0-9]+)：([^\n]+)」\n/.exec(m.body)
+  const match=/^「(Milo|Luna|MCP 助理|AI 助理|我|Dot|dot[1-4]) #([0-9]+)：([^\n]+)」\n/.exec(m.body)
   if(!match)return null
-  return {author:match[1],id:Number(match[2]),excerpt:match[3],text:m.body.slice(match[0].length)}
+  return {author:m.quoteName || authorName(match[1]),id:Number(match[2]),excerpt:match[3],text:m.body.slice(match[0].length)}
 }

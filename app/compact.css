@@ -9,7 +9,7 @@
   .actions{gap:2px}
   .participants{padding-right:11px;margin-right:2px}
   .quick-label{display:none}
-  .app .brand{gap:8px}
+  .app .brand{gap:var(--gap-sm)}
 }
 @media(max-width:1070px){
   .app{--left-size:246px;--right-size:0px;--space:clamp(1.25rem,3.2vw,2.6rem)}
@@ -28,14 +28,15 @@
   .brand>img{width:34px;height:34px}
   .connect .orbit{width:36%;right:1%}
   .quick{gap:7px}
-  .quick button span{display:none}
+  .quick{overflow-x:auto;scrollbar-width:none}
+  .quick button{flex:none}
 }
-@media(max-width:740px){
-  .app,.app.slim-nav{--left-size:0px;--right-size:0px;--header:66px;--space:16px;--tap:40px;--message-gap:1.2rem;--message-pad:.68rem .9rem}
+@media(max-width:740px),(max-height:500px){
+  .app,.app.slim-nav{--left-size:0px;--right-size:0px;--header:66px;--space:16px;--message-gap:1.2rem;--message-pad:.68rem .9rem}
   [data-density=compact] .app{--message-gap:.65rem;--message-pad:.5rem .8rem}
   .app{display:flex;grid-template-columns:minmax(0,1fr)}
   .app main{flex:1;width:100%;height:100%}
-  .desktop-nav,.channel-mark,.participants,.compose-bar .key-hint{display:none}
+  .desktop-nav,.channel-mark,.compose-bar .key-hint{display:none}
   .channel{gap:6px;padding:7px 10px 7px 6px}
   .channel .open-nav{display:inline-flex}
   .channel .open-nav svg[width="24"]{width:22px;height:22px}
@@ -73,7 +74,9 @@
   .find input{padding-left:9px}
   .find .icon{width:34px;height:36px}
   .search-wrap{padding:9px 12px}
-  .jump{bottom:5px}
+  .jump{bottom:6px;left:auto;right:10px;translate:none;padding:0 9px;gap:2px;min-height:44px;min-width:44px}
+  .jump span{display:none}
+  .scroll-date{top:3px;padding:2px 8px;font-size:.75rem}
   .dialog{width:min(444px,calc(100vw - 24px));max-height:calc(var(--ime,100dvh) - 24px);border-radius:21px}
   .dialog-head{padding:17px 14px 15px 19px}
   .dialog-head h2{font-size:1.06rem}
@@ -87,14 +90,14 @@
   .drawer.panel-drawer{
     width:min(540px,100vw);height:fit-content;max-height:calc(var(--ime,100dvh) - var(--safe-t) - 16px);
     border-radius:26px 26px 0 0;margin:auto auto 0;padding-top:0;
-    animation:sheet-up .25s var(--ease);
+    --entry:translateY(98%);
   }
   .panel-drawer .panel-body{--gutter:20px;padding-top:0}
   .panel-drawer .panel-head{position:sticky;top:0;background:var(--panel);z-index:1;min-height:63px}
   .panel-drawer .panel-head .icon{margin-right:-6px}
   .panel-main{display:grid;grid-template-columns:minmax(104px,38%) minmax(0,1fr);align-items:center;column-gap:15px}
   .panel-main>*{grid-column:1/-1;min-width:0}
-  .panel-main .art-frame{grid-column:1;grid-row:1;border-radius:14px}
+  .panel-main .art-frame{grid-column:1;grid-row:1;border-radius:var(--radius-md)}
   .panel-main .scene{width:100%;height:100%;object-fit:cover}
   .panel-main .test-info{grid-column:2;grid-row:1;margin-top:0}
   .panel-main .test-title{margin:0 0 3px;gap:4px}
@@ -118,6 +121,8 @@
   .quick{gap:5px}
   .quick button,.quick .compact-test{font-size:.8125rem;padding-inline:7px}
   .quick button svg.face{width:18px}
+  .quick .quick-mention{gap:3px;padding-inline:6px}
+  .quick .quick-mention span{font-size:.78rem}
   .quick .compact-test{padding-inline:9px}
   .actions .icon{width:38px}
   .channel-info h1{font-size:1.03rem}
@@ -217,4 +222,66 @@
   .compose{padding-block:12px 9px}
   .app{--message-gap:1.22rem}
   [data-density=compact] .app{--message-gap:.8rem}
+}
+
+/* Keep the whole control tappable on tablets, including hybrid devices. */
+@media(pointer:coarse),(any-pointer:coarse),(max-width:1070px){
+  .app{--tap:44px}
+  .app button,.app .find input,.app .input-wrap input,.app .compose textarea{
+    min-height:var(--tap);min-width:var(--tap);
+  }
+  .app .byline .touch-options{margin-block:-8px -4px}
+  .app .emoji-grid{grid-template-columns:repeat(auto-fit,minmax(var(--tap),1fr))}
+  .app .key-hint{display:none}
+  .message{min-width:min(100%,294px)}
+}
+@media(max-width:870px){
+  .channel-info h1{overflow:visible}
+  .room-members{min-width:0;padding-bottom:20px;margin-bottom:-20px}
+  .channel-info .subtitle{pointer-events:none}
+  .room-members:focus-visible{outline-offset:0;border-radius:8px}
+}
+
+.nav-drawer .connect{width:100%;margin:8px 0 0;min-height:48px;padding-block:8px}
+.nav-drawer .connect .orbit{display:none}
+.nav-drawer .connect>span{display:flex;align-items:center;justify-content:space-between;flex:1}
+.nav-drawer .connect small{margin:0}
+.nav-drawer .nav-title{margin-block:10px 4px}
+.nav-drawer .account{padding-block:10px max(10px,var(--safe-b))}
+.quick-toggle{display:none}
+
+@media(max-height:500px){
+  .app,.app.slim-nav{--header:52px}
+  .app .desktop-panel,.channel .wide-toggle,.channel-mark{display:none}
+  .channel .narrow-toggle,.compose-bar .quick-toggle{display:inline-flex}
+  .channel{padding-block:3px}
+  .write-area{padding-block:4px max(4px,var(--safe-b))}
+  .write-area .compose{padding:4px}
+  .compose-bar .send{min-width:44px}
+  .write-area .quick{display:none}
+  .app .write-area .quick.open{
+    display:flex;position:absolute;bottom:100%;left:10px;max-width:calc(100% - 20px);overflow-x:auto;
+    padding:6px;background:var(--input);box-shadow:var(--card-shadow);border:1px solid var(--line);border-radius:18px;
+  }
+  .drawer.panel-drawer{width:min(100vw,680px);margin:auto auto 0}
+  .panel-drawer .panel-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+  .panel-drawer .panel-main>*{grid-column:1/-1;margin-block:0;min-width:0}
+  .panel-drawer .panel-main .art-frame{display:none}
+  .panel-drawer .panel-main .test-info{grid-column:1/-1;grid-row:auto}
+  .panel-drawer .panel-main .setting:not(.live-status){grid-column:auto}
+  .panel-drawer .panel-head{min-height:50px;position:relative}
+  .panel-drawer .network{margin-top:10px}
+  .dialog-head{padding-block:6px}
+  .dialog-content{scroll-padding-block:8px 76px;padding-bottom:10px}
+  .dialog-content>.primary,.dialog-content form>.primary,.message-options,.pref-foot,.panel-drawer .test-buttons{
+    position:sticky;bottom:0;z-index:1;box-shadow:0 -10px 12px var(--canvas),0 12px var(--canvas);
+  }
+  .message-options,.pref-foot{background:var(--canvas);padding-block:4px}
+  .panel-drawer .test-buttons{padding-block:5px;background:var(--panel);box-shadow:0 -10px 12px var(--panel),0 12px var(--panel)}
+  .panel-drawer .estimate{margin-top:4px}
+  .panel-drawer .panel-body{padding-bottom:10px}
+  .panel-drawer .dialog-content{scroll-padding-bottom:90px}
+}
+@media(max-height:500px) and (max-width:560px){
+  .panel-drawer .panel-main .setting:not(.live-status){grid-column:1/-1}
 }

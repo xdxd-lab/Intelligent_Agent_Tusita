@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { Scene } from './Art'
 import { Avatar, IconButton, Segments } from './Elements'
-import { asSeconds, bots, pingPoints, sampleStats, isOnline, lastRelay, relayStats, speaker, type Modal, type Msg, type Room } from './model'
+import { relayTime, asSeconds, bots, pingPoints, sampleStats, isOnline, lastRelay, relayStats, speaker, type Modal, type Msg, type Room } from './model'
 import type { Ping, Space } from './useSpace'
 
 export type Tuning={count:number;delay:number}
@@ -24,7 +24,7 @@ export function RunStatus({room,running,series,open}:{room:Room; running:boolean
     <span className="progress-bars" aria-hidden="true">
       {Array.from({length:room.total},(_,i)=><span key={i} className={i<room.steps?'filled':''}/>)}
     </span>
-     {(average!=null||running)&&<span className="summary-time">平均發訊間隔 <b>{average==null?'量測中…':average+' ms'}</b></span>}
+     {(average!=null||running)&&<span className="summary-time">平均發訊間隔 <b>{average==null?'量測中…':relayTime(average)}</b></span>}
   </button>
 }
 
@@ -75,21 +75,22 @@ export function Panel({space,ping,tuning,setTuning,open,onTest,working,dismiss,d
           {working?<LoaderCircle className="spin" size={18}/>:running?<Square size={15} fill="currentColor"/>:<Play size={16} fill="currentColor"/>}
           {working?'處理中…':dm?'前往通訊測試':running?'停止測試':'開始測試'}
         </button>
-        {!dm&&!running&&<div className="estimate">{count*2} 則訊息<span/>預計約 {asSeconds((count*2-1)*delay)}</div>}
+        {transport==='離線'&&<small className="send-state">連線恢復後可使用</small>}
+        {!dm&&!running&&online&&<div className="estimate">{count*2} 則訊息<span/>預計約 {asSeconds((count*2-1)*delay)}</div>}
       </div>
       {!!selected?.total&&!dm&&!running&&<RunStatus room={selected} running={false} series={series} open={()=>open('result')}/>}
       <section className="network">
         <div className="network-title"><h3><Activity size={19}/>連線狀態</h3>
-          <IconButton label="重新量測 HTTP 往返時間" disabled={ping.measuring} onClick={ping.measure}>
+          <IconButton label="重新量測網路延遲" disabled={ping.measuring} onClick={ping.measure}>
             <RefreshCw className={ping.measuring?'spin':''} size={16}/>
           </IconButton>
         </div>
         <button className="metric" onClick={()=>open('network')}>
-          {online?<Wifi size={17}/>:<WifiOff size={17}/>}通訊方式
-          <b><i className={'status '+(online?'ok':'')}/>{transport}</b>
+          {online?<Wifi size={17}/>:<WifiOff size={17}/>}連線方式
+          <b><i className={'status '+(online?'ok':'')}/>{transport==='WebSocket'?'即時':transport==='HTTP'?'一般':transport}</b>
         </button>
         <button className="metric" onClick={()=>open('network')}>
-          <Clock3 size={17}/>HTTP 往返
+          <Clock3 size={17}/>網路延遲
           <b>{ping.ms&&online?ping.ms+' ms':ping.measuring?'量測中':'—'}<ChevronRight size={14}/></b>
         </button>
         <button className="metric" onClick={()=>open('mcp')}>
@@ -109,18 +110,18 @@ export function Result({space}:{space:Space}){
     <p className="dialog-lead">{selected.label} · {running?'接力中':selected.total===selected.steps?'測試完成':'測試已停止'}</p>
     <dl className="stats">
       <div><dt>收發則數</dt><dd>{selected.steps} / {selected.total}</dd></div>
-      <div><dt>總耗時</dt><dd>{average==null?'—':asSeconds(duration)}</dd></div>
-      <div><dt>平均間隔</dt><dd>{average==null?'—':average+' ms'}</dd></div>
+      <div><dt>總耗時</dt><dd>{average==null?'—':relayTime(duration)}</dd></div>
+      <div><dt>平均間隔</dt><dd>{average==null?'—':relayTime(average)}</dd></div>
     </dl>
     {series.length?<><div className="stage-list">
       {series.map((m,i)=><div key={m.id} className="stage">
-        <Avatar id={m.author} size={30}/>
+        <Avatar id={m.author} avatar={m.seatAvatar} size={30}/>
         <span><b>{speaker(m)}</b> · 第 {Math.floor(i/2)+1} 輪</span>
         <code>{m.body.match(/〔(\d+)〕/)?.[1]}</code>
-        <small>{i===0?'起點':'+'+intervals[i-1]+' ms'}</small>
+        <small>{i===0?'起點':'+'+relayTime(intervals[i-1])}</small>
       </div>)}
     </div>
-    <p className="fine-print">間隔以伺服器寫入時間計算，包含設定的等待時間和資料庫處理時間。</p></>:
+    <p className="fine-print">時間包含你設定的等待間隔。</p></>:
     <p className="fine-print">{running?'等待第一則訊息…':'目前載入的紀錄不足以顯示這次測試。請先載入更早訊息。'}</p>}
   </div>
 }
@@ -147,14 +148,14 @@ function PingPlot({ping}:{ping:Ping}){
   }
   if(!stats||!sample)return <div role="status" className="plot-empty">
     {ping.measuring?<LoaderCircle className="spin" size={23}/>:<WifiOff size={23}/>}
-    {ping.measuring?'正在量測往返時間…':'尚無成功的量測紀錄'}
+    {ping.measuring?'正在量測網路延遲…':'尚無成功的量測紀錄'}
   </div>
   return <>
     <div className="ping-plot">
-      <div><span>{chosen<0?(ping.error?'上次成功量測':'最新往返時間'):preciseTime(sample.at)}</span>
+      <div><span>{chosen<0?(ping.error?'上次成功量測':'最新網路延遲'):preciseTime(sample.at)}</span>
         <strong>{sample.ms} <em>ms</em></strong>
       </div>
-      <div className="ping-graph" role="slider" aria-label="HTTP 往返時間紀錄"
+      <div className="ping-graph" role="slider" aria-label="網路延遲紀錄"
         aria-valuemin={1} aria-valuemax={series.length} aria-valuenow={index+1}
         aria-valuetext={preciseTime(sample.at)+'，'+sample.ms+' 毫秒'} tabIndex={0}
         onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pointAt(e)}}
@@ -197,10 +198,10 @@ function PingPlot({ping}:{ping:Ping}){
 
 export function Network({ping,space}:{ping:Ping;space:Space}){
   return <>
-    <p className="dialog-lead">{space.transport==='離線'?'聊天室暫時離線，連線恢復時會自動重試。':space.transport==='HTTP'?'目前以 HTTP 同步，系統會自動重試 WebSocket。':space.transport==='WebSocket'?'聊天室透過 WebSocket 同步訊息。':'正在建立連線…'}</p>
+    <p className="dialog-lead">{space.transport==='離線'?'聊天室暫時離線，連線恢復時會自動重試。':space.transport==='HTTP'?'目前使用一般連線，系統會自動嘗試恢復即時更新。':space.transport==='WebSocket'?'訊息即時更新中。':'正在建立連線…'}</p>
     <PingPlot ping={ping}/>
     {ping.error&&<p role="status" className="fine-print danger">最近一次量測沒有回應。</p>}
-    <p className="fine-print">分頁在前景時每 30 秒量測一次 HTTP 往返時間，不含 Bot 回覆。圖表保留最近 20 筆，點選資料點可查看數值。</p>
+    <p className="fine-print">分頁在前景時每 30 秒量測一次網路延遲，不含 Bot 回覆。圖表保留最近 20 筆，點選資料點可查看數值。</p>
     <button className="primary" onClick={ping.measure} disabled={ping.measuring}><RefreshCw size={17} className={ping.measuring?'spin':''}/>{ping.measuring?'量測中…':'重新量測'}</button>
   </>
 }

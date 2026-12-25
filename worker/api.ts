@@ -23,7 +23,7 @@ function live(request:Request, db:D1Database, owner?:string, session?:string) {
   server.accept()
   let busy = false
   server.addEventListener('message', async e => {
-    if (typeof e.data !== 'string' || e.data.length > 256) {
+    if (typeof e.data !== 'string' || e.data.length > 8192) {
       server.close(1008, 'invalid request')
       return
     }
@@ -36,9 +36,12 @@ function live(request:Request, db:D1Database, owner?:string, session?:string) {
       }
       const query: unknown = JSON.parse(e.data)
       if (!record(query)) throw new InputError('格式錯誤')
-      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner)
-      const result = session ? {...state,seats:await seats(db)} : state
-      if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(result))
+      // Preserve the original query budget outside the optional version hint.
+      if (e.data.length > 256 && JSON.stringify({...query,roomsVersion:undefined}).length > 256) {
+        throw new InputError('格式錯誤')
+      }
+      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db) : undefined)
+      if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(state))
     } catch (error) {
       if (error instanceof InputError || error instanceof SyntaxError) server.close(1008, 'invalid request')
       else server.close(1011, 'retry')
@@ -145,8 +148,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (path === '/api/state') {
       const after = cursor(params.get('after') ?? 0)
       if (!params.has('after')) await init(db)
-      const state=await snapshot(db,id,after,owner)
-      return json(enabled?{...state,seats:await seats(db)}:state)
+      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db) : undefined))
     }
     const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
     return json(await history(db, id, before))

@@ -1,9 +1,19 @@
-import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { useLayoutEffect, useRef, type ReactNode, type ComponentProps } from 'react'
 import { Plug, X, Hash, Orbit as OrbitIcon, Radio, Lightbulb, Check, CircleAlert, Focus, type LucideIcon } from 'lucide-react'
 import { Face } from './Art'
 import { bots } from './model'
 
-export function Avatar({id,size=44,status=false}:{id:string;size?:number;status?:boolean}){
+export const seats=['mint','violet','amber','pink'] as const
+export function SeatAvatar({seat,size=44}:{seat:typeof seats[number];size?:number}){
+  return <span aria-hidden="true" className={'avatar seat '+seat} style={{width:size,height:size}}>
+    <img src={'/cast/'+seat+'-head-256.webp'} loading="lazy" decoding="async" alt="" width={size} height={size}/>
+  </span>
+}
+
+export function Avatar({id,size=44,status=false,avatar}:{id:string;size?:number;status?:boolean;avatar?:string}){
+  const seat=avatar&&seats.find(color=>color===avatar)
+  if(seat)return <SeatAvatar seat={seat} size={size}/>
+  if(id==='dot'||id==='assistant')return <SeatAvatar seat="mint" size={size}/>
   return <span aria-hidden="true" className={'avatar '+id} style={{width:size,height:size}}>
     {bots.includes(id)?<Face id={id} size={size}/>:id==='you'?'我':<Plug size={size*.48}/>}
     {status && <i className="presence"/>}
@@ -16,15 +26,16 @@ export function RoomIcon({id,size=20}:{id:string;size?:number}){
   return <Icon aria-hidden="true" size={size}/>
 }
 
-export function IconButton({label,children,className='',...props}: ButtonHTMLAttributes<HTMLButtonElement>&{label:string}){
+export function IconButton({label,children,className='',...props}: ComponentProps<'button'>&{label:string}){
   return <button type="button" className={'icon '+className} title={label} aria-label={label} {...props}>{children}</button>
 }
 
-export function Dialog({title,icon:Icon=Focus,close,children,kind='',notice}:{
-  title:string;icon?:LucideIcon;close:()=>void;children:ReactNode;kind?:string;notice?:Notice|null
+export function Dialog({title,icon:Icon=Focus,close,children,kind='',notice,closing}:{
+  title:string;icon?:LucideIcon;close:()=>void;children:ReactNode;kind?:string;notice?:Notice|null;closing:boolean
 }){
   const ref=useRef<HTMLDialogElement>(null)
-  useEffect(()=>{
+  useLayoutEffect(()=>{
+    if(closing)return
     const dialog=ref.current!
     const returnTo=document.activeElement
     dialog.showModal()
@@ -38,8 +49,8 @@ export function Dialog({title,icon:Icon=Focus,close,children,kind='',notice}:{
         launcher?.focus({preventScroll:true})
       }
     }
-  },[])
-  return <dialog ref={ref} aria-label={title} className={'dialog '+kind}
+  },[closing])
+  return <dialog ref={ref} inert={closing} aria-label={title} className={'dialog '+kind}
     onCancel={e=>{e.preventDefault();close()}} onClick={e=>{
       if(e.target!==ref.current)return
       const rect=ref.current.getBoundingClientRect()
