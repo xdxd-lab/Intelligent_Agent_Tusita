@@ -5,18 +5,18 @@ import {withLocalWorker} from './local-worker.mjs'
 
 const options = {
   config:'dist/server/wrangler.json', database:'DB', files:['drizzle/0000_rooms.sql'],
-  ready:async base => (await fetch(base+'/api/ping', {signal:AbortSignal.timeout(2000)})).ok
+  ready:async base => (await fetch(base+'/api/ping', {redirect:'error',signal:AbortSignal.timeout(2000)})).ok
 }
 
 await withLocalWorker(options, async base => {
   const get = async path => {
-    const response = await fetch(base+path)
+    const response = await fetch(base+path,{redirect:'error'})
     assert.equal(response.status, 200, path)
     return response.json()
   }
   const send = async (path, body, expected=200) => {
     const response = await fetch(base+path,{
-      method:'POST', headers:{'content-type':'application/json',origin:base}, body:JSON.stringify(body)
+      method:'POST', redirect:'error', headers:{'content-type':'application/json',origin:base}, body:JSON.stringify(body)
     })
     assert.equal(response.status, expected, path)
     return response.json()

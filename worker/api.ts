@@ -1,3 +1,4 @@
+import {oauth} from './oauth.ts'
 import {manageSeats,seats} from './seats.ts'
 import {admin,denied,sessionKey,sessionValid} from './admin.ts'
 import {direct, history, init, relay, reply, sendOnce, snapshot} from './core.ts'
@@ -102,6 +103,9 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
 export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Background):Promise<Response> {
   const {pathname:path, origin, hostname, searchParams:params} = new URL(request.url)
   const enabled = env.TUSITA_ADMIN_LOGIN === '1'
+  if (enabled && (path === '/admin'||path.startsWith('/oauth/')||path.startsWith('/.well-known/oauth-'))) {
+    return oauth(request,env)
+  }
   const credentials = enabled && ['/api/admin/setup','/api/admin/login','/api/admin/logout'].includes(path)
   const managing = enabled && path === '/api/seats'
   const method = managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)

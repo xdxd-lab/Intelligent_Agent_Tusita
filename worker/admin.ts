@@ -39,17 +39,25 @@ export function sessionValid(db:D1Database,hash:string){
   return db.prepare('SELECT 1 FROM admin_sessions WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
 }
 
-// Count before verification, so concurrent failures cannot all pass the same limit.
-export async function reserve(db:D1Database,bucket:string,limit:number,span=60_000){
-  const now=Date.now()
-  const result=await db.prepare(`
-    INSERT INTO auth_attempts(bucket,attempts,expires) VALUES(?,1,?)
-    ON CONFLICT(bucket) DO UPDATE SET
-      attempts=CASE WHEN expires<=? THEN 1 ELSE attempts+1 END,
-      expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END
-    WHERE expires<=? OR attempts<?
-  `).bind(bucket,now+span,now,now,now,limit).run()
-  return !!result.meta.changes
+// Count only attempts admitted by the source bucket towards the global limit.
+// The trusted edge supplies CF-Connecting-IP. Local traffic shares one fallback bucket.
+export async function reserve(db:D1Database,request:Request,action:string,limit:number){
+  const source=await digest(request.headers.get('cf-connecting-ip')||'local')
+  const key=action+':'+source, global=action+':all'
+  const now=Date.now(), expires=now+60_000
+  const results=await db.batch([
+    db.prepare('DELETE FROM auth_attempts WHERE expires<=?').bind(now),
+    db.prepare(`
+      INSERT INTO auth_attempts(bucket,attempts,expires)
+        SELECT ?,1,? WHERE NOT EXISTS(SELECT 1 FROM auth_attempts WHERE bucket=? AND attempts>=?)
+      ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 WHERE attempts<?
+    `).bind(key,expires,global,limit*10,limit),
+    db.prepare(`
+      INSERT INTO auth_attempts(bucket,attempts,expires) SELECT ?,1,? WHERE changes()=1
+      ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1
+    `).bind(global,expires)
+  ])
+  return results[1].meta.changes?key:undefined
 }
 
 export async function admin(request:Request,env:Cloudflare.Env,path:string){
@@ -63,7 +71,8 @@ export async function admin(request:Request,env:Cloudflare.Env,path:string){
   const setup=path==='/api/admin/setup'
   if(setup&&!env.TUSITA_SETUP_CODE)return denied(403)
   const data=await readObject(request,4096)
-  if(!await reserve(db,setup?'setup':'login',6))return replyJson({error:'嘗試次數過多，請稍後再試。'},429,{'Retry-After':'60'})
+  const bucket=await reserve(db,request,setup?'setup':'login',6)
+  if(!bucket)return replyJson({error:'嘗試次數過多，請稍後再試。'},429,{'Retry-After':'60'})
   const password=data.password
   const account=await db.prepare('SELECT salt,verifier,iterations FROM administrator WHERE id=1')
     .first<{salt:string;verifier:string;iterations:number}>()
@@ -83,7 +92,7 @@ export async function admin(request:Request,env:Cloudflare.Env,path:string){
   const token=randomToken()
   const now=Date.now()
   await db.batch([
-    db.prepare("DELETE FROM auth_attempts WHERE bucket='login'"),
+    db.prepare('DELETE FROM auth_attempts WHERE bucket=?').bind(bucket),
     db.prepare('DELETE FROM admin_sessions WHERE expires<=?').bind(now),
     db.prepare('INSERT INTO admin_sessions(hash,expires) VALUES(?,?)').bind(await digest(token),now+ttl*1000)
   ])

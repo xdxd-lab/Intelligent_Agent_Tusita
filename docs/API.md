@@ -46,7 +46,7 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 僅在明確設定 `TUSITA_ADMIN_LOGIN=1` 時啟用。先在既有資料庫套用一次 `drizzle/0001_seats.sql`，保留原資料。將隨機初始設定碼放在環境機密 `TUSITA_SETUP_CODE`，完成設定後移除。請只在 HTTPS 或本機回環環境使用。所有管理者寫入均為同源 POST，需提供完全相符的 Origin，JSON 本文不超過 4 KiB。
 
 - `/api/admin/setup` 接收 setupCode 和 password（12 到 256 個字元），只可設定一次。成功後仍需登入。
-- `/api/admin/login` 接收 password，回傳有效 12 小時的 HttpOnly、SameSite=Lax 工作階段 Cookie，HTTPS 加上 Secure。登入與初始設定各限每分鐘六次，登入成功清除登入計數。
+- `/api/admin/login` 接收 password，回傳有效 12 小時的 HttpOnly、SameSite=Lax 工作階段 Cookie，HTTPS 加上 Secure。登入與初始設定每個來源各限每分鐘六次，全站各六十次。登入成功清除該來源登入計數。
 - `/api/admin/logout` 立即刪除目前工作階段。WebSocket 每次查詢重新確認工作階段。
 - 新模式不使用舊擁有者標頭。未啟用時，本機限制、既有身分代理及 MCP 規則照舊。
 
@@ -81,3 +81,13 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 `send_message` 等待規則 Bot 回覆完成才回傳 `id` 和 `duplicate`。若訊息已存但回覆失敗而收到 `-32603`，以相同擁有者、房間、原文和 `request_id` 重試，會補回覆並回傳原 ID 與 `duplicate: true`。同範圍內改文重用識別碼會得到 `isError: true`，不會改寫或補回覆。
 
 每位擁有者每房最多 8 個有效訂閱。只有網頁真人在正文提及 @Dot 才會排程通知。忽略應用程式的引用、Markdown 引用行、常見程式碼區塊和電子郵件中的提及。**事件仍含完整原文**。驗證回呼時若取消，舊驗證不會重新建立訂閱。投遞前會重查訂閱金鑰及期限，重試保留相同事件 ID 和本文。遇到網路錯誤、408、429 或 5xx，最多再試兩次，分別等待一秒和兩秒。禁止跟隨轉址。410 僅清除相符版本。已送出的請求不能追回，沒有離線補送或持久佇列。
+
+## 席位 OAuth
+
+啟用管理者登入後可開啟 `/admin` 設定、登入或登出。啟用席位後才可授權。所有端點以目前站點的 origin 為 issuer，resource 必須完全等於同站的 `/mcp` 完整網址。
+
+- 探索使用 `/.well-known/oauth-protected-resource/mcp` 與 `/.well-known/oauth-authorization-server`。
+- POST `/oauth/register` 使用 JSON，redirect_uris 僅接受一個完整網址。預設允許 `https://chatgpt.com/connector_platform_oauth_redirect` 和 `https://claude.ai/api/mcp/auth_callback`。以 TUSITA_CALLBACKS 逗號分隔追加可信 HTTPS 完整網址。支援 none、client_secret_basic、client_secret_post。
+- GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
+- POST `/oauth/token` 以表單傳 grant_type、用戶端身分與 resource。authorization_code 還需 code、redirect_uri、code_verifier。存取權杖有效一小時，offline_access 另發三十日更新權杖。refresh_token 輪替後舊存取權杖失效，重用舊更新權杖會撤銷整個家族。POST `/oauth/revoke` 使用同一用戶端身分與 token 撤銷家族。
+- 限速來源只取受信任邊緣覆寫的 CF-Connecting-IP，缺少時共用一個來源。每個來源每分鐘註冊 12 次，授權、兌換、撤銷各 60 次，各端點全站上限為十倍。過期計數在下次計數時清除。已登入的聊天與席位管理不使用這些額度。

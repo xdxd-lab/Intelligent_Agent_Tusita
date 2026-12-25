@@ -39,6 +39,16 @@ export async function readObject(request: Request, maxBytes = 24_000) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new InputError('需要 application/json', 415)
   }
+  try {
+    const parsed:unknown=JSON.parse(await readBody(request,maxBytes))
+    if (record(parsed)) return parsed
+  } catch (error) {
+    if (error instanceof InputError) throw error
+  }
+  throw new InputError('請提供有效的 JSON 物件')
+}
+
+export async function readBody(request:Request,maxBytes=16_384){
   const tooLarge = new InputError('請求超過大小上限', 413)
   if (Number(request.headers.get('content-length')) > maxBytes) throw tooLarge
   const reader = request.body?.getReader()
@@ -57,9 +67,7 @@ export async function readObject(request: Request, maxBytes = 24_000) {
       bytes.set(value, size)
       size += value.byteLength
     }
-    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes.subarray(0, size)))
-    if (!record(parsed)) throw invalid
-    return parsed
+    return new TextDecoder('utf-8', {fatal:true}).decode(bytes.subarray(0, size))
   } catch (error) {
     throw error instanceof InputError ? error : invalid
   } finally {

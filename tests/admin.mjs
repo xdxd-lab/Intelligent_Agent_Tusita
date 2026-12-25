@@ -112,3 +112,43 @@ test('only the administrator can manage seats, normalize names and invalidate gr
   assert.equal(generation(),first+2)
   assert.equal(sql.prepare("SELECT generation n FROM seats WHERE id='dot2'").get().n,0)
 })
+
+test('discovery and dynamic registration are opt-in and reject unlisted callbacks',async t=>{
+  const {call,migrate,env}=fixture(t)
+  migrate()
+  const path='/.well-known/oauth-authorization-server'
+  const meta=await (await call(path)).json()
+  assert.equal(meta.issuer,origin)
+  assert.deepEqual(meta.code_challenge_methods_supported,['S256'])
+  const register=uri=>call('/oauth/register',{redirect_uris:[uri],token_endpoint_auth_method:'none'})
+  const allowed='https://claude.ai/api/mcp/auth_callback'
+  assert.equal((await register(allowed)).status,201)
+  for(const suffix of ['?next=x','#x','/','x'])assert.equal((await register(allowed+suffix)).status,400)
+  env.TUSITA_CALLBACKS='https://client.invalid/callback'
+  assert.equal((await register(env.TUSITA_CALLBACKS)).status,201)
+  env.TUSITA_ADMIN_LOGIN='0'
+  assert.equal((await call(path)).status,404)
+})
+
+test('per-source throttling preserves other sources and sessions, with a bounded global budget',async t=>{
+  const {call,migrate,env,sql}=fixture(t)
+  migrate()
+  await call('/api/admin/setup',{setupCode,password})
+  const login=(ip,value)=>handleApi(new Request(origin+'/api/admin/login',{
+    method:'POST',headers:{origin,'content-type':'application/json','cf-connecting-ip':ip},body:JSON.stringify({password:value})
+  }),env,{})
+  sql.exec("INSERT INTO auth_attempts VALUES('old',3,1)")
+  for(let i=0;i<6;i++)assert.equal((await login('192.0.2.1','invalid')).status,401)
+  assert.equal((await login('192.0.2.1',password)).status,429)
+  const other=await login('192.0.2.2',password)
+  assert.equal(other.status,200)
+  assert.equal(sql.prepare("SELECT count(*) n FROM auth_attempts WHERE bucket='old'").get().n,0)
+  const cookie=other.headers.get('set-cookie').split(';')[0]
+  let blocked=false
+  for(let i=3;i<70;i++){
+    const response=await login('192.0.2.'+i,'wrong')
+    if(response.status===429){blocked=true;break}
+  }
+  assert.ok(blocked)
+  assert.equal((await call('/api/state',undefined,cookie)).status,200)
+})

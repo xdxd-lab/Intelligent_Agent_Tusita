@@ -4,7 +4,7 @@ import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, test, before, beforeEach, after} from 'node:test'
-import {Miniflare} from 'miniflare'
+import {offlineWorker} from './offline.mjs'
 import ts from 'typescript'
 
 const source = file => readFileSync(new URL('../probe/'+file,import.meta.url),'utf8')
@@ -58,7 +58,7 @@ const modules = [
 const events = []
 let mf, db, directory, clock, status, pause
 async function boot() {
-  mf = new Miniflare({
+  mf = offlineWorker({
     modules,bindings,d1Databases:{PROBE_DB:'dialogue-tests'},d1Persist:directory,
     compatibilityDate:'2026-05-01',
     outboundService:async req=>{
@@ -72,7 +72,7 @@ async function boot() {
       if (pause) await pause()
       return new Response(null,{status})
     }
-  })
+  },['GET https://resolver.test/','POST https://hooks.example.test/A','POST https://hooks.example.test/B','POST https://hooks.example.test/B/second'])
   db = await mf.getD1Database('PROBE_DB')
 }
 const send = (path,options={})=>mf.dispatchFetch('https://probe.test/'+path,{
