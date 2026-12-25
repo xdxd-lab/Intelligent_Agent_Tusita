@@ -148,3 +148,16 @@ test('a mismatched Origin is rejected before changing room state',async()=>{
  assert.equal(response.status,403)
  assert.equal((await currentRun()).run,'active')
 })
+
+// Optional browser coverage uses the same isolated workerd and intercepted callbacks.
+if(process.env.TUSITA_REPLY_BROWSER==='1'){
+ test('browser repairs a missing rule reply without sending another mention',async()=>{
+  const {checkReplyUI}=await import('./reply-browser.mjs')
+  await db.prepare("UPDATE rooms SET run='',until_at=0 WHERE id='lobby'").run()
+  await db.prepare('INSERT INTO subscriptions VALUES(?,?,?,?,?,?)')
+   .bind('browser','lobby',owner,callback,secret,Date.now()+300000).run()
+  await checkReplyUI({db,outbound,request:(path,method,body)=>mf.dispatchFetch(origin+path,{
+   method,headers:{'content-type':'application/json','oai-authenticated-user-id':owner},body
+  })})
+ })
+}

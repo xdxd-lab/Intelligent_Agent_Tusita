@@ -2,7 +2,7 @@
 
 **Tusita v0.2.0** 是繁體中文的單人 Bot 通訊實驗室。網頁由 React 和 Vinext 建置，後端由 Cloudflare Worker 處理 HTTP、WebSocket 和 MCP，訊息保存在 D1。開發時可在本機模擬完整服務，無須模型金鑰或雲端帳號。
 
-Milo 與 Luna 使用固定規則。私訊輸入框下方可自訂狀態列，沒有資料來源的用量與重置時間顯示「-」。獨立的 [probe](probe/README.md) 可在本機模擬 A→B→A 或 B→A→B，滿三則自動停止。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**
+Milo 與 Luna 使用固定規則。若訊息已儲存卻遲遲沒有回覆，可按[回覆失敗，重試](docs/TUSITA.md#訊息旁的重試)補回覆。私訊輸入框下方可自訂狀態列，沒有資料來源的用量與重置時間顯示「-」。獨立的 [probe](probe/README.md) 可在本機模擬 A→B→A 或 B→A→B，滿三則自動停止。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**
 
 BotSpace v0.2 與 BotSpace v0.3.0 是改名前的版本。Tusita v0.2.0 延續這條主線，與未合併的獨立試作 `trial/tusita-v0.1` 分開維護。
 

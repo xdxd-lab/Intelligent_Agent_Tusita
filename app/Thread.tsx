@@ -2,7 +2,7 @@ import { memo, useState, useEffect, useLayoutEffect, useRef, useCallback, useMem
 import { Search, X, ChevronDown, ChevronUp, MoreHorizontal, Copy, Quote, WifiOff, RotateCw, Check, LoaderCircle, AtSign } from 'lucide-react'
 import { Avatar, IconButton } from './Elements'
 import { Orbit, Scene } from './Art'
-import { persist, stored, bots, date, clock, copyText, matchMessage, parseReply, speaker, isRun, type Notifier, type Msg } from './model'
+import { api, isOnline, unanswered, replyDue, retryRequest, replyWaitMs, persist, stored, bots, date, clock, copyText, matchMessage, parseReply, speaker, isRun, type Notifier, type Msg } from './model'
 import type { Space } from './useSpace'
 import type { Writer } from './Composer'
 
@@ -28,8 +28,47 @@ function body(text:string,key:string,relay:boolean){
     return relay?<code key={i}>{v.slice(1,-1)}</code>:v
   })
 }
-type RowProps={m:Msg;keyText:string;highlighted:boolean;newDay:string;details:(m:Msg)=>void;notify:Notifier;quote:(m:Msg)=>void}
-const Row=memo(function Row({m,keyText,highlighted,newDay,details,notify,quote}:RowProps){
+type RetryProps={m:Msg;online:boolean;refresh:Space['refresh']}
+function ReplyRetry({m,online,refresh}:RetryProps){
+  const [busy,setBusy]=useState(false)
+  const lock=useRef(false)
+  const request=useRef<AbortController|null>(null)
+  const timer=useRef<ReturnType<typeof setTimeout>|null>(null)
+  useEffect(()=>()=>{
+    request.current?.abort()
+    if(timer.current)clearTimeout(timer.current)
+  },[])
+  function release(){
+    lock.current=false
+    setBusy(false)
+  }
+  async function retry(){
+    if(lock.current||!online)return
+    lock.current=true
+    setBusy(true)
+    const controller=new AbortController()
+    request.current=controller
+    try{
+      await api('send',retryRequest(m),controller.signal)
+      if(controller.signal.aborted)return
+      // The receipt confirms only the original write. Stay busy until the reply
+      // removes this control, or allow another attempt after a background failure.
+      refresh.current()
+      timer.current=setTimeout(release,replyWaitMs)
+    }catch{
+      if(!controller.signal.aborted)release()
+    }
+  }
+  const label=busy?'重試中…':'回覆失敗，重試'
+  return <button className="reply-retry" disabled={busy||!online} aria-busy={busy}
+    aria-label={'訊息 #'+m.id+' '+label+(online?'':'，目前離線')} onClick={retry}>
+    {busy?<LoaderCircle aria-hidden="true" size={16} className="spin"/>:<RotateCw aria-hidden="true" size={16}/>}
+    {label}
+  </button>
+}
+
+type RowProps=RetryProps&{failed:boolean;keyText:string;highlighted:boolean;newDay:string;details:(m:Msg)=>void;notify:Notifier;quote:(m:Msg)=>void}
+const Row=memo(function Row({m,failed,online,refresh,keyText,highlighted,newDay,details,notify,quote}:RowProps){
   const mine=m.author==='you'
   const bot=bots.includes(m.author)
   const who=speaker(m)
@@ -58,6 +97,7 @@ const Row=memo(function Row({m,keyText,highlighted,newDay,details,notify,quote}:
             <IconButton label="訊息詳情" onClick={()=>details(m)}><MoreHorizontal size={17}/></IconButton>
           </div>
         </div>
+        {failed&&<ReplyRetry m={m} online={online} refresh={refresh}/>}
       </div>
     </article>
   </div>
@@ -95,6 +135,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
   const needle=search?key.trim():''
   const at=useRef<{first:number;offset:number}|null>(null)
   const matches=useMemo(()=>needle?log.filter(m=>matchMessage(m,needle)):[],[needle,log])
+  const pending=useMemo(()=>unanswered(log,space.selected),[log,space.selected])
   const total=matches.length
   const hit=matches[total-1-index]?.id
   const today=date(space.now)
@@ -256,6 +297,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
             <button className="secondary" onClick={()=>space.refresh.current()}><RotateCw size={16}/>再試一次</button>
           </div>}
           {log.map((m,i)=><Row key={m.id} m={m} keyText={needle} highlighted={m.id===hit} quote={quote}
+            failed={pending.has(m.id)&&replyDue(m,space.now)} online={isOnline(transport)} refresh={space.refresh}
             details={details} notify={notify} newDay={dayBreaks[i]}/>)}
         </div>
       </div>

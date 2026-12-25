@@ -43,6 +43,12 @@ article .message{display:flex;flex-direction:column;align-items:flex-start;min-w
 .mine,.mine .byline{flex-direction:row-reverse}
 .mine .message{align-items:flex-end}
 .mine .bubble{border-radius:19px 5px 19px 19px;color:var(--lemon-ink);background:var(--lemon)}
+.reply-retry{
+  display:inline-flex;align-items:center;gap:7px;margin-top:5px;padding:6px 13px;min-height:44px;
+  border-radius:14px;font-size:.875rem;font-weight:650;background:var(--red-soft);color:var(--red);
+}
+.reply-retry:enabled:hover{text-decoration:underline;text-underline-offset:3px}
+.reply-retry[aria-busy=true]{background:var(--tint);color:var(--muted);opacity:1;cursor:progress}
 .bubble strong{font-weight:660;color:var(--link)}
 .bubble strong.milo{color:var(--apricot)}
 .bubble code{display:inline-block;font-size:.94em;border-radius:6px;margin:0 .25em;line-height:1.3;
