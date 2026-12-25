@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  api, deliveryError, relayTime, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
+  acceptsRooms, clockChanged, api, deliveryError, relayTime, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
   parseReply, pingPoints, quotedMessage, relayStats, roomError, sampleStats,
   speaker, toTranscript, withQuote, botUsage, defaults, loadStatus, parseStatus, saveStatus, statusRows, statusValue, usageValue
 } from '../app/model.ts'
@@ -225,4 +225,22 @@ test('retry candidates require a complete suffix through the room cursor across 
   assert.equal(unanswered(loaded([question,answer]),current).size,0)
   assert.deepEqual([...unanswered(loaded([question]),current)],[question.id])
   assert.equal(unanswered(loaded([question]),{...current,latest:current.latest+1}).size,0)
+})
+
+test('missing list requires the same local version even with concurrent pulls',()=>{
+  assert.equal(acceptsRooms({rooms:[]}),true)
+  assert.equal(acceptsRooms({roomsVersion:'A'},'A'),true)
+  assert.equal(acceptsRooms({roomsVersion:'A'},'B'),false)
+  assert.equal(acceptsRooms({}),false)
+  assert.equal(acceptsRooms({roomsVersion:'A'}),false)
+})
+test('idle polls wake the view only at midnight, relay expiry or a missing reply deadline',()=>{
+  const t=new Date(2026,1,1,23,59,59).getTime()
+  const rooms=[{until_at:t+300}]
+  assert.equal(clockChanged(t,t+200,rooms,Infinity),false)
+  assert.equal(clockChanged(t,t+300,rooms,Infinity),true)
+  assert.equal(clockChanged(t+300,t+400,rooms,t+500),false)
+  assert.equal(clockChanged(t+300,t+500,rooms,t+500),true)
+  assert.equal(clockChanged(t+500,t+800,rooms,t+500),false)
+  assert.equal(clockChanged(t,t+1000,[],Infinity),true)
 })

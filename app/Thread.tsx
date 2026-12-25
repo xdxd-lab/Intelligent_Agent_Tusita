@@ -2,7 +2,7 @@ import { memo, useState, useEffect, useLayoutEffect, useRef, useCallback, useMem
 import { Search, X, ChevronDown, ChevronUp, MoreHorizontal, Copy, Quote, WifiOff, RotateCw, Check, LoaderCircle, AtSign } from 'lucide-react'
 import { Avatar, IconButton } from './Elements'
 import { Orbit, Scene } from './Art'
-import { api, isOnline, unanswered, replyDue, retryRequest, replyWaitMs, persist, stored, bots, date, clock, copyText, matchMessage, parseReply, speaker, isRun, type Notifier, type Msg } from './model'
+import { api, isOnline, replyDue, retryRequest, replyWaitMs, persist, stored, bots, date, clock, copyText, matchMessage, parseReply, speaker, isRun, type Notifier, type Msg } from './model'
 import type { Space } from './useSpace'
 import type { Writer } from './Composer'
 
@@ -140,7 +140,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
   const needle=search?key.trim():''
   const at=useRef<{first:number;offset:number}|null>(null)
   const matches=useMemo(()=>needle?log.filter(m=>matchMessage(m,needle)):[],[needle,log])
-  const pending=useMemo(()=>unanswered(log,space.selected),[log,space.selected])
+  const pending=space.pending
   const total=matches.length
   const hit=matches[total-1-index]?.id
   const focusId=log.some(m=>m.id===active)?active:hit??last

@@ -108,7 +108,18 @@ export function mergeMessages(before:Msg[],incoming:Msg[]){
   return fresh.length?before.concat(fresh).sort((a,b)=>a.id-b.id):before
 }
 export type Feed = {id:string; loaded:boolean; items:Msg[]; older:boolean}
-export type Snapshot = {rooms:Room[]; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+export type Snapshot = {rooms?:Room[]; roomsVersion?:string; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+
+// A concurrent response may omit a list that a newer request has already replaced.
+// Reject the entire delta in that case and ask for the full list on the next poll.
+export function acceptsRooms(update:Snapshot,version?:string){
+  return !!update.rooms || !!version && update.roomsVersion===version
+}
+
+export function clockChanged(previous:number, now:number, rooms:Room[], replyAt:number){
+  return !previous || date(previous)!==date(now) || previous<replyAt && now>=replyAt ||
+    rooms.some(room=>(room.until_at>previous)!==(room.until_at>now))
+}
 
 export function applySnapshot(old:Feed, update:Snapshot):Feed {
   const {room, messages} = update
