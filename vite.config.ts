@@ -44,6 +44,7 @@ export default defineConfig(async () => {
         config: {
           d1_databases: [{binding:"DB",database_name:"local",database_id:"00000000-0000-4000-8000-000000000000"}],
           main: "./worker/index.ts",
+          triggers: { crons: ["* * * * *"] },
           compatibility_flags: ["nodejs_compat"],
         },
       }),

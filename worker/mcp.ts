@@ -1,3 +1,4 @@
+import {drain,turnEvent,subscribeTurn,instructions} from './events.ts'
 import {answerTurn,inbox} from './turns.ts'
 import {bearer} from './oauth.ts'
 import metadata from '../package.json' with {type:'json'}
@@ -59,7 +60,7 @@ function only(args:Record<string,unknown>, ...keys:string[]) {
   if (Object.keys(args).some(k => !keys.includes(k))) throw new InputError('包含不支援的參數')
 }
 
-export async function rpc(db:D1Database, request:Request, raw:Record<string,unknown>, expectedOwner?:string, env?:Cloudflare.Env) {
+export async function rpc(db:D1Database, request:Request, raw:Record<string,unknown>, expectedOwner?:string, env?:Cloudflare.Env,ctx?:Pick<ExecutionContext,'waitUntil'>) {
   const {method, id, params={}} = raw
   const validId = typeof id === 'string' || Number.isSafeInteger(id)
   const ok = (result:unknown) => json({jsonrpc:'2.0', id, result})
@@ -71,14 +72,14 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
   if (!record(params)) return fail(-32602,'Invalid params')
   switch (method) {
     case 'server/discover':
-      return ok({resultType:'complete', supportedVersions:['2026-07-28'], serverInfo, capabilities})
+      return ok({resultType:'complete', supportedVersions:['2026-07-28'], serverInfo, capabilities,...(env?{instructions}:{})})
     case 'initialize': {
       const v = params.protocolVersion
-      return ok({protocolVersion:typeof v === 'string' && versions.includes(v) ? v : versions[2], serverInfo, capabilities})
+      return ok({protocolVersion:typeof v === 'string' && versions.includes(v) ? v : versions[2], serverInfo, capabilities,...(env?{instructions}:{})})
     }
     case 'ping': return ok({})
     case 'tools/list': return ok({tools:env?seatTools:tools})
-    case 'events/list': return ok({events:[event]})
+    case 'events/list': return ok({events:env?[turnEvent]:[event]})
     case 'tools/call':
     case 'events/subscribe':
     case 'events/unsubscribe': break
@@ -87,8 +88,8 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
 
   // The private site must strip untrusted headers and authenticate users upstream.
   // No configured owner means discovery only, including in local Wrangler builds.
-  const grant=env&&method==='tools/call'?await bearer(request,env):undefined
-  if(env&&method==='tools/call'){
+  const grant=env?await bearer(request,env):undefined
+  if(env){
     if(!grant)return challenge(request)
     if(params.name==='send_message'&&!grant.write)return challenge(request,403)
   }
@@ -98,6 +99,10 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
   try {
     const args = params.arguments === undefined ? {} : params.arguments
     if (!record(args)) throw new InputError('工具參數格式錯誤')
+    if(env&&grant&&method!=='tools/call'){
+      const sub=await subscribeTurn(env,grant,params,method==='events/unsubscribe')
+      return sub?ok(sub):fail(-32015,'CallbackEndpointError',{reason:'challenge_failed'})
+    }
     if(grant&&params.name==='get_profile'){
       only(args)
       return result(grant.profile)
@@ -134,6 +139,7 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
       if(grant&&(args.run!==undefined||args.reply_to!==undefined)){
         if(typeof args.run!=='number'||typeof args.reply_to!=='number')throw new InputError('請提供 run 與 reply_to，不要改用一般發言重送')
         const {message,duplicate}=await answerTurn(db,room,owner,args.text,eventId,cursor(args.run,1),cursor(args.reply_to,1),grant.writeGuard())
+        if(env&&!duplicate)ctx?.waitUntil(drain(env,message.id))
         return result({id:message.id,duplicate})
       }
       if(grant&&clean(args.request_id,120).startsWith('reply:'))throw new InputError('工作識別碼不能用於一般發言，不要改用一般發言重送')

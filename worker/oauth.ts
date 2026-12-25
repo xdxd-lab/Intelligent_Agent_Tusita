@@ -250,14 +250,15 @@ export async function bearer(request:Request,env:Cloudflare.Env){
   const raw=/^Bearer ([-_A-Za-z0-9]{43})$/i.exec(request.headers.get('authorization')??'')?.[1]
   if(!raw)return
   const hash=await digest(raw), resource=new URL(request.url).origin+'/mcp'
-  const read=()=>env.DB.prepare('SELECT s.id,s.name,s.avatar,t.scope,c.redirect '+activeGrant)
-    .bind(hash,resource,Date.now()).first<{id:string;name:string;avatar:string;scope:string;redirect:string}>()
+  const read=()=>env.DB.prepare('SELECT s.id,s.name,s.avatar,t.scope,t.family,c.redirect '+activeGrant)
+    .bind(hash,resource,Date.now()).first<{id:string;name:string;avatar:string;scope:string;family:string;redirect:string}>()
   const grant=await read()
   if(!grant||!allowed(env,grant.redirect))return
   const {id,name,avatar,scope}=grant
   return {
-    profile:{id,name,avatar,enabled:true},write:scope.split(' ').includes('chat.reply'),
+    family:grant.family,profile:{id,name,avatar,enabled:true},write:scope.split(' ').includes('chat.reply'),
     valid:async()=>!!await read(),
+    readGuard:()=>({sql:`EXISTS(SELECT 1 ${activeGrant} AND s.id=?)`,args:[hash,resource,Date.now(),id]}),
     writeGuard:()=>({
       sql:`EXISTS(SELECT 1 ${activeGrant} AND s.id=? AND instr(' '||t.scope||' ',' chat.reply ')>0)`,
       args:[hash,resource,Date.now(),id]

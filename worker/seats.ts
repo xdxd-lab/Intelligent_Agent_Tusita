@@ -3,9 +3,20 @@ import {replyJson} from './admin.ts'
 
 export const seatIds=['dot1','dot2','dot3','dot4'] as const
 const avatars=['mint','violet','amber','pink']
-export type Seat={id:string;name:string;avatar:string;enabled:boolean}
+export type Seat={id:string;name:string;avatar:string;enabled:boolean;subscribed?:boolean}
 
-export async function seats(db:D1Database):Promise<Seat[]>{
+// A refresh rotates bearer tokens but preserves the subscription's grant family.
+export const activeSubscription=`EXISTS(SELECT 1 FROM oauth_tokens t JOIN seats a ON a.id=t.seat
+  WHERE t.family=s.family AND t.seat=s.seat AND t.generation=a.generation AND a.enabled=1
+    AND t.revoked=0 AND t.claim IS NULL AND t.expires>?)`
+export async function seats(db:D1Database,withStatus=false):Promise<Seat[]>{
+  if(withStatus){
+    const now=Date.now()
+    const rows=await db.prepare(`SELECT id,name,avatar,enabled,EXISTS(
+      SELECT 1 FROM turn_subscriptions s WHERE s.seat=seats.id AND s.expires>? AND ${activeSubscription}
+    ) subscribed FROM seats ORDER BY id`).bind(now,now).all<Seat>()
+    return rows.results.map(row=>({...row,enabled:!!row.enabled,subscribed:!!row.subscribed}))
+  }
   const list=await db.prepare('SELECT id,name,avatar,enabled FROM seats ORDER BY id').all<Seat>()
   return list.results.map(row=>({...row,enabled:!!row.enabled}))
 }
@@ -38,5 +49,5 @@ export async function manageSeats(request:Request,db:D1Database){
     `).bind(name,key,avatar??null,enabled===undefined?null:Number(enabled),revoke||enabled===false?1:0,id,key,id).run()
     if(!result.meta.changes)throw new InputError('名稱已使用或席位不存在')
   }
-  return replyJson({seats:await seats(db)})
+  return replyJson({seats:await seats(db,true)})
 }

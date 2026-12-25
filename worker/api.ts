@@ -1,3 +1,4 @@
+import {drain} from './events.ts'
 import {namedSeats} from '../lib/mentions.ts'
 import {startTurn,stopTurn,busy,idleRoom,expireTurns} from './turns.ts'
 import {oauth} from './oauth.ts'
@@ -42,7 +43,7 @@ function live(request:Request, db:D1Database, owner?:string, session?:string) {
       if (e.data.length > 256 && JSON.stringify({...query,roomsVersion:undefined}).length > 256) {
         throw new InputError('格式錯誤')
       }
-      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db) : undefined)
+      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db,true) : undefined)
       if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(state))
     } catch (error) {
       if (error instanceof InputError || error instanceof SyntaxError) server.close(1008, 'invalid request')
@@ -68,7 +69,7 @@ async function createRoom(db:D1Database, label:string) {
 
 type Background = Pick<ExecutionContext, 'waitUntil'>
 
-async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string, enabled=false) {
+async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string, enabled?:Cloudflare.Env) {
   await init(db)
   if (path === '/api/rooms') return createRoom(db, clean(data.label, 24))
   if (!await db.prepare('SELECT 1 FROM rooms WHERE id=?').bind(id).first()) {
@@ -84,6 +85,7 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
       if(limit!==undefined&&![3,6,10,20].some(n=>n===limit))throw new InputError('請選擇有效的對話則數')
       if(prior||limit!==undefined||namedSeats(text,await seats(db)).some(s=>s.enabled)){
         const {message,duplicate}=await startTurn(db,id,text,event,typeof limit==='number'?limit:1)
+        if(!duplicate)ctx.waitUntil(drain(enabled,message.id))
         return json({id:message.id,duplicate})
       }
     }
@@ -156,15 +158,15 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {
       const data = await readObject(request)
-      if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined)
+      if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined,ctx)
       const id = roomId(data.room === undefined ? params.get('room') ?? 'lobby' : data.room)
-      return await write(db, ctx, path, data, id, owner, enabled)
+      return await write(db, ctx, path, data, id, owner, enabled?env:undefined)
     }
     const id = roomId(params.get('room') ?? 'lobby')
     if (path === '/api/state') {
       const after = cursor(params.get('after') ?? 0)
       if (!params.has('after')) await init(db)
-      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db) : undefined))
+      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db,true) : undefined))
     }
     const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
     return json(await history(db, id, before))
