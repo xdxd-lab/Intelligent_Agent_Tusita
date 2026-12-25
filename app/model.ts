@@ -2,13 +2,15 @@ import {ruleReply} from '../lib/mentions.ts'
 import type { Msg, Room } from '../worker/core'
 export type { Msg, Room }
 export const bots = ['milo', 'luna']
-export const names: Record<string, string> = { milo: 'Milo', luna: 'Luna', assistant: 'MCP 助理', you: '我', dot: 'Dot' }
+export const names: Record<string, string> = { milo: 'Milo', luna: 'Luna', assistant: 'AI 助理', you: '我', dot: 'Dot' }
 const timeFormat=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const dayFormat=new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'numeric',day:'numeric'})
 export const clock = (t:number) => timeFormat.format(t)
 export const date = (t:number) => dayFormat.format(t)
 export const isRun = (m:Msg) => /^[a-f0-9-]{36}:\d+$/.test(m.event)
-export const speaker = (m:Msg) => names[m.author] || m.author
+const legacyAssistant='MCP 助理'
+const authorName=(author:string)=>author===legacyAssistant?names.assistant:names[author]||author
+export const speaker = (m:Msg) => authorName(m.author)
 export const isOnline = (via:string) => via === 'WebSocket' || via === 'HTTP'
 export type Connection = '連線中'|'WebSocket'|'HTTP'|'離線'
 export type Modal = 'shortcuts'|'new'|'preferences'|'status'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'
@@ -93,7 +95,9 @@ export function roomError(label:string,rooms:Pick<Room,'label'>[]){
 }
 export function matchMessage(m:Msg, key:string) {
   const k=key.trim().toLocaleLowerCase()
-  return !k || speaker(m).toLocaleLowerCase().includes(k) || m.body.toLocaleLowerCase().includes(k)
+  const who=speaker(m)
+  return !k || who.toLocaleLowerCase().includes(k) || m.body.toLocaleLowerCase().includes(k)
+    || (who===names.assistant&&legacyAssistant.toLocaleLowerCase().includes(k))
 }
 export function mergeMessages(before:Msg[],incoming:Msg[]){
   if(!incoming.length)return before
@@ -219,6 +223,7 @@ export const historyPage=(room:string,before:number,signal?:AbortSignal)=>api<Ms
 export function toTranscript(label:string,all:Msg[]){
   return [label,'',...all.map(m=>'['+date(m.sent)+' '+clock(m.sent)+'] '+speaker(m)+'\n'+m.body+'\n')].join('\n')
 }
+export const relayTime=(ms:number)=>(ms/1000).toFixed(1)+' 秒'
 export const asSeconds=(ms:number)=>Number((ms/1000).toFixed(2))+' 秒'
 
 // The chart uses a fixed 360 × 116 viewBox, with a ten-pixel horizontal inset.
@@ -247,7 +252,7 @@ export function withQuote(text:string,quote?:Quoted){
 }
 export function parseReply(m:Msg){
   if(m.author!=='you')return null
-  const match=/^「(Milo|Luna|MCP 助理|我|Dot) #([0-9]+)：([^\n]+)」\n/.exec(m.body)
+  const match=/^「(Milo|Luna|MCP 助理|AI 助理|我|Dot) #([0-9]+)：([^\n]+)」\n/.exec(m.body)
   if(!match)return null
-  return {author:match[1],id:Number(match[2]),excerpt:match[3],text:m.body.slice(match[0].length)}
+  return {author:authorName(match[1]),id:Number(match[2]),excerpt:match[3],text:m.body.slice(match[0].length)}
 }

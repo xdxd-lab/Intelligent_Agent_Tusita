@@ -174,7 +174,10 @@ export default function Page(){
     new:<NewRoom rooms={space.rooms} select={select}/>,
     switch:<Switcher space={space} select={select} drafts={drafts}/>,
     shortcuts:<Shortcuts/>,
-    mcp:<Connect space={space} notify={notify}/>,
+    mcp:<Connect space={space} notify={notify} returnToChat={()=>{
+      setStack([])
+      requestAnimationFrame(()=>document.getElementById('message-field')?.focus({preventScroll:true}))
+    }}/>,
     preferences:<Preferences prefs={prefs} update={update}/>,
     status:<StatusSettings prefs={prefs.status} rows={rows} change={status=>update({...prefs,status})}/>,
     export:<ExportRoom space={space} notify={notify} close={close}/>,
@@ -203,7 +206,7 @@ export default function Page(){
           </h1>
           <div className="subtitle">
             <i className={'status '+(online?'ok':transport==='離線'?'bad':'')}/>
-            {online?dm?'規則式測試 Bot':running?'接力中 · '+selected?.steps+' / '+selected?.total+' 則':'2 個測試 Bot 在線':transport==='離線'?'離線 · 正在重連':'正在連線'}
+            {online?dm?'測試 Bot（固定回覆）':running?'接力中 · '+selected?.steps+' / '+selected?.total+' 則':'Milo、Luna 在線':transport==='離線'?'離線 · 正在重連':'正在連線'}
           </div>
         </div>
         <div className="actions">

@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  api, deliveryError, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
+  api, deliveryError, relayTime, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
   parseReply, pingPoints, quotedMessage, relayStats, roomError, sampleStats,
   speaker, toTranscript, withQuote, botUsage, defaults, loadStatus, parseStatus, saveStatus, statusRows, statusValue, usageValue
 } from '../app/model.ts'
@@ -47,7 +47,19 @@ test('search matches a speaker or body and treats punctuation literally',()=>{
   assert.equal(matchMessage(msg(4),'4 則'),true)
   assert.equal(matchMessage(msg(0,{body:'[@Bot] 中文 👋'}),'[@bot]'),true)
   assert.equal(matchMessage(msg(0),'.*'),false)
-  assert.equal(speaker(msg(0,{author:'assistant'})),'MCP 助理')
+  assert.equal(speaker(msg(0,{author:'assistant'})),'AI 助理')
+})
+test('assistant names in earlier transcripts and quotes stay recognizable',()=>{
+  const assistant=msg(0,{author:'assistant'})
+  assert.equal(relayTime(2005),'2.0 秒')
+  assert.equal(quotedMessage(assistant).author,'AI 助理')
+  assert.match(toTranscript('測試',[assistant]),/AI 助理/)
+  for(const name of ['MCP 助理','AI 助理']){
+    assert.equal(matchMessage(assistant,name),true)
+    assert.equal(speaker(msg(0,{author:name})),'AI 助理')
+    const body=withQuote('收到',{author:name,id:9,excerpt:'舊訊息'})
+    assert.deepEqual(parseReply(msg(1,{author:'you',body})),{author:'AI 助理',id:9,excerpt:'舊訊息',text:'收到'})
+  }
 })
 test('delivery errors distinguish rejection from an uncertain receipt',async t=>{
   for(const status of [400,403,404,409,408,503]){

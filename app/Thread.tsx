@@ -81,7 +81,7 @@ const Row=memo(function Row({m,active,failed,online,refresh,keyText,highlighted,
         <div className="byline">
           <b>{highlight(who,keyText)}</b>
           {bot&&<span className={'bot-label '+m.author}>BOT</span>}
-          <time dateTime={new Date(m.sent).toISOString()} title={new Date(m.sent).toLocaleString('zh-TW')}>{clock(m.sent)}</time>
+          <time dateTime={new Date(m.sent).toISOString()} title={date(m.sent)+' '+clock(m.sent)}>{clock(m.sent)}</time>
           {mine&&<Check size={15} aria-label="已儲存"/>}
           <IconButton tabIndex={-1} label={'訊息選項 #'+m.id} className="touch-options" onClick={()=>details(m)}><MoreHorizontal size={18}/></IconButton>
         </div>
@@ -106,7 +106,7 @@ const Row=memo(function Row({m,active,failed,online,refresh,keyText,highlighted,
 export function MessageInfo({message:m,notify,quote}:{message:Msg;notify:Notifier;quote:(m:Msg)=>void}){
   return <>
     <div className="message-meta"><Avatar id={m.author} size={38}/><span><b>{speaker(m)}</b>
-      <small>{new Date(m.sent).toLocaleString('zh-TW')} · #{m.id}</small></span></div>
+      <small>{date(m.sent)+' '+clock(m.sent)} · #{m.id}</small></span></div>
     <div className="prompt">{m.body}</div>
     <div className="message-options">
       <button className="secondary" onClick={()=>quote(m)}><Quote size={17}/>引用</button>
