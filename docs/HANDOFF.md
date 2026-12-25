@@ -25,6 +25,7 @@
 |---|---|
 | app/page.tsx、Navigation.tsx | 房間、視窗、外觀、匯出與 Dot 操作指引 |
 | app/Thread.tsx、Composer.tsx | 搜尋、引用、捲動錨點及分房草稿 |
+| app/StatusLine.tsx、status.css | Bot 名稱後的用量、私訊狀態列與控制窗。用量欄位由 model.ts 的 botUsage 統一提供，目前無資料來源。 |
 | app/useSpace.ts、model.ts | WebSocket 查詢、HTTP 備援、分頁合併與統計 |
 | app/Panel.tsx、Art.tsx、compact.css | 測試面板、向量角色、手機排版 |
 | worker/index.ts | HTTP 路由、WebSocket、工作啟停 |
@@ -56,11 +57,11 @@ npm run build
 node tests/probe-smoke.mjs
 ```
 
-- `npm test` 共 54 項，包含 tests/botspace.mjs（記憶體 SQLite 與模擬 Webhook，12 項）、tests/worker.mjs（workerd 與本機 D1，7 項）、tests/presentation.mjs（前端資料邏輯，9 項）、tests/probe.mjs（測試碼與事件，12 項）以及由它載入的 tests/dialogue.mjs（對話，14 項）。workerd 會開啟本機連接埠，Miniflare 的 `outboundService` 攔截所有 Worker 外送請求。
+- `npm test` 共 60 項，包含 tests/botspace.mjs（記憶體 SQLite 與模擬 Webhook，12 項）、tests/worker.mjs（workerd 與本機 D1，7 項）、tests/presentation.mjs（前端資料邏輯與狀態列偏好，15 項）、tests/probe.mjs（測試碼與事件，12 項）以及由它載入的 tests/dialogue.mjs（對話，14 項）。workerd 會開啟本機連接埠，Miniflare 的 `outboundService` 攔截所有 Worker 外送請求。
 - 單跑對話驗證可執行 `node --test tests/dialogue.mjs`。已有 schema.sql 與 events.sql 的獨立測試庫只新增一次 `probe/dialogue.sql`，勿套用至主站。詳見 [三則對話](../probe/README.md#iat17-三則對話)。
 - `probe-smoke.mjs` 使用本機 Wrangler 與暫存 D1，會開回環連接埠，不含在 `npm test` 內。
 - 新建本機資料庫時先 build，再執行 `npm run db:init`。原本只套用 0000 的資料庫請在 build 後執行一次 `npm run db:upgrade:0001`，詳見 [本機 D1 升級流程](../README.md#升級已有的本機-d1)。勿重建已有資料的資料庫。
-- Node 24.22.3 通過 54 項測試、型別檢查、主站建置與測試服務冒煙測試。
+- IAT17 基準在 Node 24.22.3 通過當時的 54 項測試、型別檢查、主站建置與測試服務冒煙測試。
 - 修改 UI 時另檢查 360px 手機、橫向鍵盤、桌面三欄、深淺色與中文輸入法。手動補測可將頁面停在舊訊息，在另個分頁傳送訊息，核對未讀與草稿後再跳到最新。
 
 ## 下一步

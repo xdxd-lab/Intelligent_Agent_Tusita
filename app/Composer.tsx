@@ -1,8 +1,9 @@
-import {useEffect, useRef, useState, useLayoutEffect, type KeyboardEvent, type MutableRefObject} from 'react'
+import {useEffect, useRef, useState, useLayoutEffect, type ComponentProps, type KeyboardEvent, type MutableRefObject} from 'react'
 import {AtSign, Smile, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
 import { api, bots, isOnline, isRun, names, quotedMessage, withQuote, type Msg, type Quoted, type Notifier } from './model'
 import type { Space } from './useSpace'
 import { Avatar, IconButton } from './Elements'
+import { StatusButton, StatusLine } from './StatusLine'
 import { Face } from './Art'
 
 const emoji=['👋','👍','🙌','🤝','💛','🎉','🙂','😆','🤔','🤖','👀','🚀','✨','🌙','🪐','💡','⚡','✅','❌','🛠️','📡','🔍','📌','📝']
@@ -14,8 +15,9 @@ export type Writer=(value:string|Msg)=>void
 type Props={
   id:string;space:Space;onSent:()=>void;notify:Notifier;test:()=>void;result:()=>void;connect:()=>void
   writer:MutableRefObject<Writer>;onDrafts:(ids:string[])=>void
+  status?:ComponentProps<typeof StatusLine>
 }
-export function Composer({id,space,onSent,notify,test,result,connect,writer,onDrafts}:Props){
+export function Composer({id,space,onSent,notify,test,result,connect,writer,onDrafts,status}:Props){
   const [drafts,setDrafts]=useState<Record<string,Draft>>({})
   // Only propagate a changed set of room IDs, never the content of drafts.
   const draftIds=Object.keys(drafts).filter(key=>drafts[key].quote||drafts[key].text.trim()).join(',')
@@ -208,6 +210,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
           onClick={()=>{setChoose(0);setPopup(popup==='mention'||popup==='auto'?null:'mention')}}><AtSign/></IconButton>
         <IconButton label="表情符號" aria-expanded={popup==='emoji'} disabled={busy}
           onClick={()=>setPopup(popup==='emoji'?null:'emoji')}><Smile/></IconButton>
+        {status&&!status.rows.length&&<StatusButton open={status.open}/>}
         <div className="hint">
           {length>=1700?<span className={length>=2000?'danger':'tabular'}>{length} / 2,000</span>:
             <span className="key-hint"><kbd>Enter</kbd> 傳送 <i/> <kbd>Shift + Enter</kbd> 換行</span>}
@@ -218,5 +221,6 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
         </button>
       </div>
     </div>
+    {status&&status.rows.length>0&&<StatusLine key={id} {...status}/>}
   </footer>
 }

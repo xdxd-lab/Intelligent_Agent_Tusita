@@ -10,11 +10,78 @@ export const isRun = (m:Msg) => /^[a-f0-9-]{36}:\d+$/.test(m.event)
 export const speaker = (m:Msg) => names[m.author] || m.author
 export const isOnline = (via:string) => via === 'WebSocket' || via === 'HTTP'
 export type Connection = '連線中'|'WebSocket'|'HTTP'|'離線'
-export type Modal = 'shortcuts'|'new'|'preferences'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'
+export type Modal = 'shortcuts'|'new'|'preferences'|'status'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'
 export type Paper = 'plain'|'stars'|'squares'
-export type Prefs = {paper:Paper;theme:'system'|'light'|'dark'; size:'normal'|'large'; density:'normal'|'compact'; motion:'system'|'reduce'}
-export const defaults:Prefs={paper:'plain',theme:'system',size:'normal',density:'normal',motion:'system'}
+export type Prefs = {paper:Paper;theme:'system'|'light'|'dark'; size:'normal'|'large'; density:'normal'|'compact'; motion:'system'|'reduce';status:StatusPrefs}
+export const statusGroups = [
+  {title:'狀態',fields:[
+    {key:'connection',label:'狀態',short:'',help:'顯示連線或接力狀態。'},
+    {key:'model',label:'模型',short:'模型',help:'Bot 使用的模型。'},
+    {key:'relay',label:'接力進度',short:'接力',help:'目前已傳送的則數與總數。'},
+    {key:'latency',label:'延遲',short:'延遲',help:'與伺服器往返一次的時間。'},
+    {key:'subscriptions',label:'訂閱數',short:'訂閱',help:'本房間有效的 Dot 訂閱數。'}
+  ]},
+  {title:'用量',fields:[
+    {key:'context',label:'對話容量',short:'對話容量',help:'這段對話已占用的容量比例。'},
+    {key:'fiveHours',label:'5h 用量',short:'5h',help:'五小時額度已用比例。'},
+    {key:'week',label:'本週用量',short:'本週',help:'本週額度已用比例。'},
+    {key:'reset',label:'重置時間',short:'重置',help:'在兩種額度旁顯示重置時間。'}
+  ]}
+] as const
+type StatusKey = typeof statusGroups[number]['fields'][number]['key']
+export type StatusPrefs = Record<StatusKey,boolean>
+export function parseStatus(raw:string|null):StatusPrefs{
+  let data:Record<string,unknown>|null
+  try {data=JSON.parse(raw||'{}')} catch {data=null}
+  // Keep valid choices when a future version adds another field.
+  return Object.fromEntries(statusGroups.flatMap(group=>group.fields.map(({key})=>
+    [key,typeof data?.[key]==='boolean'?data[key]:true]
+  ))) as StatusPrefs
+}
+export const defaults:Prefs={paper:'plain',theme:'system',size:'normal',density:'normal',motion:'system',status:parseStatus(null)}
 export type Notifier = (message:string,warning?:boolean)=>void
+
+type BotUsage = {
+  model:string|null;context:number|null
+  fiveHours:number|null;fiveReset:string|null;week:number|null;weekReset:string|null
+}
+// The name suffix, live preview and private chat share this source. Never infer account data.
+export function botUsage(_id:string):BotUsage{
+  return {model:null,context:null,fiveHours:null,fiveReset:null,week:null,weekReset:null}
+}
+export function statusValue(value:string|null){
+  return {text:value??'-',spoken:value??'無資料'}
+}
+export function usageValue(percent:number|null){
+  const used=percent!=null&&Number.isFinite(percent)&&percent>=0&&percent<=100?percent:null
+  const level=used==null?'unknown':used<70?'green':used<90?'yellow':'red'
+  return {...statusValue(used==null?null:used+'%'),meter:{used,level}}
+}
+type StatusReading=ReturnType<typeof statusValue>&{
+  meter?:ReturnType<typeof usageValue>['meter']
+  reset?:ReturnType<typeof statusValue>
+}
+type StatusSource={transport:Connection;ms?:number;room?:Room;running:boolean;usage:BotUsage}
+export function statusRows(prefs:StatusPrefs,{transport,ms,room,running,usage}:StatusSource){
+  const online=isOnline(transport)
+  const active=running&&online
+  const quota=(percent:number|null,reset:string|null)=>({
+    ...usageValue(percent),reset:prefs.reset?statusValue(reset):undefined
+  })
+  const values:Record<Exclude<StatusKey,'reset'>,StatusReading>={
+    connection:statusValue(online?(active?'接力中':'閒置'):transport),
+    model:statusValue(usage.model),
+    relay:statusValue(active&&room?.total?`${room.steps} / ${room.total} 則`:null),
+    latency:statusValue(online&&ms!=null?ms+' ms':null),
+    subscriptions:statusValue(room?.subs==null?null:String(room.subs)),
+    context:usageValue(usage.context),
+    fiveHours:quota(usage.fiveHours,usage.fiveReset),
+    week:quota(usage.week,usage.weekReset)
+  }
+  return statusGroups.map(group=>group.fields.flatMap(field=>
+    field.key!=='reset'&&prefs[field.key]?[{...field,...values[field.key]}]:[]
+  )).filter(row=>row.length)
+}
 
 export function roomError(label:string,rooms:Pick<Room,'label'>[]){
   if(rooms.length>=35)return '房間數量已達上限（35 間），請使用現有聊天室。'
@@ -55,6 +122,8 @@ export function stored(key:string){
 export function persist(key:string,value:string){
   try {localStorage.setItem('botspace-'+key,value);return true} catch {return false}
 }
+export const loadStatus=()=>parseStatus(stored('status'))
+export const saveStatus=(value:StatusPrefs)=>persist('status',JSON.stringify(value))
 export async function copyText(value:string,notify:Notifier){
   try{
     await navigator.clipboard.writeText(value)
