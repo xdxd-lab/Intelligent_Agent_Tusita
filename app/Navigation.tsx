@@ -43,7 +43,8 @@ export function Sidebar({space,id,select,open,toggle,drafts,drawer=false,slim=fa
       </button>
       <nav aria-label="聊天室">
         <div className="nav-title"><h2>聊天室</h2><IconButton label="新增聊天室" onClick={()=>open('new')}><Plus size={19}/></IconButton></div>
-        {!space.rooms.length&&isOnline(space.transport)===false?<div className="nav-skeleton" aria-hidden="true"><i/><i/><i/></div>:null}
+        {!space.rooms.length&&space.transport==='離線'&&<p className="nav-error">聊天室清單讀取失敗</p>}
+        {!space.rooms.length&&space.transport==='連線中'?<div className="nav-skeleton" aria-hidden="true"><i/><i/><i/></div>:null}
         {space.rooms.filter(x=>!bots.includes(x.id)).map(row)}
         <div className="nav-title bot-title"><h2>Bot 私訊</h2></div>
         {space.rooms.filter(x=>bots.includes(x.id)).map(row)}
@@ -71,7 +72,7 @@ export function Switcher({space,select,drafts}:{space:Space;drafts:string[];sele
     <div className="input-wrap">
       <Search size={18}/><input data-initial value={term} placeholder="搜尋房間或 Bot" aria-label="搜尋房間或 Bot"
         onChange={e=>{setTerm(e.target.value);setCursor(0)}} onKeyDown={e=>{
-          if(e.nativeEvent.isComposing||!rooms.length)return
+          if(e.nativeEvent.isComposing||e.keyCode===229||!rooms.length)return
           if(e.key==='Enter'&&rooms[cursor]){e.preventDefault();select(rooms[cursor].id)}
           if(e.key==='ArrowDown'||e.key==='ArrowUp'){
             e.preventDefault()

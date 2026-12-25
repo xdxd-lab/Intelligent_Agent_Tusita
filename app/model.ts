@@ -175,6 +175,20 @@ export async function copyText(value:string,notify:Notifier){
     return true
   }catch{notify('無法使用剪貼簿，請選取文字後複製。',true);return false}
 }
+export class RequestError extends Error {
+  status:number
+  constructor(status:number,message:string){
+    super(message)
+    this.status=status
+  }
+}
+export function deliveryError(error:unknown){
+  // A timeout or server failure may follow a successful write. Preserve the key.
+  if(error instanceof RequestError&&error.status>=400&&error.status<500&&error.status!==408){
+    return {message:'沒有送出：'+error.message,retry:false}
+  }
+  return {message:'尚未確認送達，草稿已保留。',retry:true}
+}
 export async function api<T=unknown>(path:string,body?:object,signal?:AbortSignal):Promise<T>{
   const controller=new AbortController()
   const cancel=()=>controller.abort()
@@ -186,10 +200,13 @@ export async function api<T=unknown>(path:string,body?:object,signal?:AbortSigna
       method:body?'POST':'GET',cache:'no-store',signal:controller.signal,
       ...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})
     })
-    if(!r.headers.get('content-type')?.includes('json'))throw Error('無法連線，請確認登入狀態並重新整理。')
-    const v=await r.json() as T & {error?:string}
-    if(!r.ok)throw Error(v.error||'暫時無法連線')
-    return v
+    const json=r.headers.get('content-type')?.includes('json')
+    if(!r.ok){
+      const reason=json?(await r.json().catch(()=>null) as {error?:unknown}|null)?.error:null
+      throw new RequestError(r.status,typeof reason==='string'&&reason.trim()?reason:'請確認登入狀態與訊息內容。')
+    }
+    if(!json)throw Error('無法連線，請確認登入狀態並重新整理。')
+    return await r.json() as T
   }catch(e){
     if(e instanceof TypeError||controller.signal.aborted)throw Error('連線中斷或逾時，請稍後重試。')
     throw e

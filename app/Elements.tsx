@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { useEffect, useRef, type ReactNode, type ComponentProps } from 'react'
 import { Plug, X, Hash, Orbit as OrbitIcon, Radio, Lightbulb, Check, CircleAlert, Focus, type LucideIcon } from 'lucide-react'
 import { Face } from './Art'
 import { bots } from './model'
@@ -16,7 +16,7 @@ export function RoomIcon({id,size=20}:{id:string;size?:number}){
   return <Icon aria-hidden="true" size={size}/>
 }
 
-export function IconButton({label,children,className='',...props}: ButtonHTMLAttributes<HTMLButtonElement>&{label:string}){
+export function IconButton({label,children,className='',...props}: ComponentProps<'button'>&{label:string}){
   return <button type="button" className={'icon '+className} title={label} aria-label={label} {...props}>{children}</button>
 }
 

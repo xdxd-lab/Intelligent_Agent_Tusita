@@ -75,7 +75,8 @@ export function Panel({space,ping,tuning,setTuning,open,onTest,working,dismiss,d
           {working?<LoaderCircle className="spin" size={18}/>:running?<Square size={15} fill="currentColor"/>:<Play size={16} fill="currentColor"/>}
           {working?'處理中…':dm?'前往通訊測試':running?'停止測試':'開始測試'}
         </button>
-        {!dm&&!running&&<div className="estimate">{count*2} 則訊息<span/>預計約 {asSeconds((count*2-1)*delay)}</div>}
+        {transport==='離線'&&<small className="send-state">連線恢復後可使用</small>}
+        {!dm&&!running&&online&&<div className="estimate">{count*2} 則訊息<span/>預計約 {asSeconds((count*2-1)*delay)}</div>}
       </div>
       {!!selected?.total&&!dm&&!running&&<RunStatus room={selected} running={false} series={series} open={()=>open('result')}/>}
       <section className="network">

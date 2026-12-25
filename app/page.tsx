@@ -100,7 +100,7 @@ export default function Page(){
   },[])
   useEffect(()=>{
     const onKey=(e:KeyboardEvent)=>{
-      if(e.isComposing||layer)return
+      if(e.isComposing||e.keyCode===229||layer)return
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
         e.preventDefault()
         open('switch')
@@ -182,7 +182,7 @@ export default function Page(){
     message:selectedMsg&&<MessageInfo message={selectedMsg} notify={notify} quote={quote}/>
   }
   const panelClosed=hidden||narrow
-  const label=selected?.label||'Tusita'
+  const label=selected?.label||(transport==='離線'?'聊天室讀取失敗':'正在讀取聊天室')
   return <div className={'app'+(slim?' slim-nav':'')+(hidden?' hide-panel':'')}>
     <button className="skip" onClick={()=>document.getElementById('message-field')?.focus()}>跳至訊息輸入框</button>
     <aside className="desktop-nav" aria-label="空間導覽"><Sidebar {...sidebarProps} toggle={toggleNav} slim={slim}/></aside>
