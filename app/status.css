@@ -74,7 +74,7 @@
   .dm-status{margin:4px 0 0 5px}
   .dm-status .status-settings{margin-left:0}
   .status-expand{display:inline-flex}
-  .dm-status:not(.expanded) .status-fields{display:flex;align-items:center;gap:12px}
+  .dm-status:not(.expanded) .status-fields{display:flex;align-items:center;gap:var(--gap-md)}
   .dm-status:not(.expanded) .status-row{display:contents}
   .dm-status:not(.expanded) .status-item:not(.summary),
   .dm-status:not(.expanded) .status-item::before,
@@ -95,7 +95,7 @@
 }
 .status-preview h3{color:var(--link);font-size:.82rem;margin-bottom:7px}
 .status-preview p{color:var(--muted);font-size:.875rem}
-.status-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.status-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-sm)}
 .status-choices label{
   display:flex;align-items:flex-start;gap:9px;cursor:pointer;border-radius:12px;
   color:var(--text);border:1px solid var(--line);padding:10px 12px;
@@ -113,4 +113,13 @@
   .status-choices label{padding:8px;gap:6px;font-size:.855rem}
   .status-choices small{font-size:.76rem}
   .status-options .pref-group{margin-bottom:12px}
+}
+
+@media(max-height:500px) and (min-width:680px){
+  .write-area:has(.dm-status:not(.expanded)){
+    display:grid;grid-template-columns:minmax(0,1fr) 294px;align-items:center;gap:5px;
+  }
+  .write-area:has(.dm-status) .dm-status{margin:0}
+  .write-area:has(.dm-status)>:is(.write-error,.dot-warning,.send-state){grid-column:1/-1}
+  .dm-status:not(.expanded) .usage-meter{width:30px}
 }

@@ -30,7 +30,7 @@ main::before,.appearance-sample::before{
 .paper-choices button[aria-pressed=true]{color:var(--ink);font-weight:680;box-shadow:inset 0 0 0 1.6px var(--link)}
 .swatch{display:block;position:relative;width:100%;height:39px;border-radius:9px;overflow:hidden;background:var(--tint)}
 .swatch:before{content:'';position:absolute;inset:0;background-position:center}
-.swatch svg{position:absolute;right:6px;top:6px;background:var(--link);color:var(--canvas);border-radius:50%;width:18px;height:18px;padding:2px;stroke-width:2.6}
+.swatch svg{position:absolute;right:6px;top:6px;background:var(--link);color:var(--canvas);border-radius:50%;width:18px;height:18px;padding:2px}
 .paper-stars:before{background-image:var(--stars);background-position:5% 19%;background-size:160px 131px;opacity:.88}
 .paper-squares:before{background-image:var(--grid);background-size:13px 13px;opacity:.33}
 @media(hover:hover){.paper-choices button:hover{background:var(--soft)}}

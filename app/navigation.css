@@ -15,8 +15,8 @@
 }
 .nav-title{display:flex;align-items:center;justify-content:space-between;margin:22px 1px 7px 12px;min-height:35px;color:var(--muted)}
 .nav-title h2{font-size:.875rem;letter-spacing:.015em;font-weight:600}
-.nav-title .icon{color:var(--icon);width:32px;height:32px;border-radius:10px}
-.nav-room{display:flex;position:relative;text-align:left;gap:12px;justify-content:flex-start;min-height:46px;width:100%;
+.nav-title .icon{color:var(--icon);width:32px;height:32px;border-radius:var(--radius-sm)}
+.nav-room{display:flex;position:relative;text-align:left;gap:var(--gap-md);justify-content:flex-start;min-height:46px;width:100%;
   margin-bottom:5px;padding:7px 13px;border-radius:13px;color:var(--text)}
 .nav-room>.lucide{color:var(--icon)}
 .nav-room.active{color:var(--lemon-ink);background:var(--lemon);box-shadow:inset 0 0 0 1px light-dark(#f7ca4426,#f7ca441f)}
@@ -48,6 +48,7 @@
 .account b{font-size:.95rem}
 .account small{display:flex;align-items:center;gap:5px;font-size:.78rem}
 .account .icon{margin-left:auto}
+.nav-error{color:var(--red);padding:8px 12px;font-size:.875rem}
 .nav-skeleton{display:grid;gap:9px}.nav-skeleton i{border-radius:11px;background:var(--hover);height:43px}
 .slim .brand,.slim .nav-title,.slim .navigation-body,.slim .account{padding-inline:0;justify-content:center}
 .slim .navigation-body{padding:7px 6px}

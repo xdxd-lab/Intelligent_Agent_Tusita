@@ -1,7 +1,7 @@
 import { mentionsDot } from '../lib/mentions'
 import {useEffect, useRef, useState, useLayoutEffect, type ComponentProps, type KeyboardEvent, type MutableRefObject} from 'react'
-import {AtSign, Smile, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
-import { api, bots, isOnline, isRun, names, quotedMessage, withQuote, type Msg, type Quoted, type Notifier } from './model'
+import {AtSign, Smile, Zap, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
+import { api, deliveryError, bots, isOnline, isRun, names, quotedMessage, withQuote, type Msg, type Quoted, type Notifier } from './model'
 import type { Space } from './useSpace'
 import { Avatar, IconButton } from './Elements'
 import { StatusButton, StatusLine } from './StatusLine'
@@ -23,12 +23,15 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
   // Only propagate a changed set of room IDs, never the content of drafts.
   const draftIds=Object.keys(drafts).filter(key=>drafts[key].quote||drafts[key].text.trim()).join(',')
   useEffect(()=>onDrafts(draftIds?draftIds.split(','):[]),[draftIds,onDrafts])
-  const [popup,setPopup]=useState<'emoji'|'mention'|'auto'|null>(null)
+  const [popup,setPopup]=useState<'emoji'|'mention'|'auto'|'quick'|null>(null)
   const [cursor,setCursor]=useState(0)
   const [choose,setChoose]=useState(0)
   const [sending,setSending]=useState<Record<string,boolean>>({})
-  const [errors,setErrors]=useState<Record<string,string>>({})
+  const [errors,setErrors]=useState<Record<string,ReturnType<typeof deliveryError>|undefined>>({})
   const input=useRef<HTMLTextAreaElement>(null)
+  const emojiTrigger=useRef<HTMLButtonElement>(null)
+  const quickTrigger=useRef<HTMLButtonElement>(null)
+  const grid=useRef<HTMLDivElement>(null)
   const root=useRef<HTMLDivElement>(null)
   const current=useRef(id)
   const composing=useRef(false)
@@ -45,6 +48,15 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
   const hasResult=!!space.selected?.steps&&!!latest&&isRun(latest)&&!space.running
   const matches=popup==='auto'?text.slice(0,cursor).match(mentionPattern):null
   const choices=who.filter(b=>b.startsWith(matches?.[1].toLowerCase()||''))
+  const mentioning=popup==='auto'||popup==='mention'
+  useLayoutEffect(()=>{
+    if(popup==='emoji')grid.current?.querySelector('button')?.focus({preventScroll:true})
+    else if(popup==='quick')root.current?.querySelector<HTMLButtonElement>('.quick button:enabled')?.focus({preventScroll:true})
+    else if(mentioning){
+      input.current?.focus({preventScroll:true})
+      root.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
+    }
+  },[popup,mentioning,choose])
   const hasDot=mentionsDot(text)
   const blocked=hasDot&&!space.selected?.subs
   useLayoutEffect(()=>{
@@ -73,9 +85,10 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     if(!popup)return
     const out=(event:PointerEvent)=>{if(!root.current?.contains(event.target as Node))setPopup(null)}
     const esc=(event:globalThis.KeyboardEvent)=>{
-      if(event.key==='Escape'){
+      if(event.key==='Escape'&&!event.isComposing&&!composing.current&&event.keyCode!==229){
         setPopup(null)
-        input.current?.focus()
+        const trigger=popup==='emoji'?emojiTrigger:popup==='quick'?quickTrigger:input
+        trigger.current?.focus({preventScroll:true})
         event.stopPropagation()
       }
     }
@@ -87,7 +100,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     setDrafts(all=>({...all,[id]:{text:t,key:'',quote}}))
     setCursor(pos)
     setChoose(0)
-    setErrors(prev=>({...prev,[id]:''}))
+    setErrors(prev=>({...prev,[id]:undefined}))
     const match=t.slice(0,pos).match(mentionPattern)
     if(auto&&match&&who.some(w=>w.startsWith(match[1].toLowerCase())))setPopup('auto')
     else setPopup(null)
@@ -96,7 +109,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     if(busy)return
     setDrafts(all=>({...all,[id]:{text,key:'',quote:next}}))
     setPopup(null)
-    setErrors(prev=>({...prev,[id]:''}))
+    setErrors(prev=>({...prev,[id]:undefined}))
     input.current?.focus({preventScroll:true})
   }
   function insert(item:string){
@@ -125,7 +138,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     if(tooLong||!text.trim()||!space.loaded||!online||lock.current.has(id))return
     lock.current.add(id)
     setSending(old=>({...old,[id]:true}))
-    setErrors(prev=>({...prev,[id]:''}))
+    setErrors(prev=>({...prev,[id]:undefined}))
     setPopup(null)
     const key=drafts[id]?.key||crypto.randomUUID()
     try{
@@ -136,13 +149,24 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
         space.refresh.current()
         if(blocked)notify('已儲存訊息。此房間尚未訂閱 Dot。')
       }
-    }catch{
-      setDrafts(prev=>({...prev,[id]:{text,key,quote}}))
-      setErrors(prev=>({...prev,[id]:'尚未確認送達，草稿已保留。'}))
+    }catch(error){
+      const failure=deliveryError(error)
+      setDrafts(prev=>({...prev,[id]:{text,key:failure.retry?key:'',quote}}))
+      setErrors(prev=>({...prev,[id]:failure}))
     }finally{
       lock.current.delete(id)
       setSending(prev=>({...prev,[id]:false}))
     }
+  }
+  function moveEmoji(e:KeyboardEvent<HTMLDivElement>){
+    if(e.nativeEvent.isComposing||e.keyCode===229)return
+    const items=Array.from(e.currentTarget.querySelectorAll('button'))
+    const index=items.indexOf(e.target as HTMLButtonElement)
+    const columns=getComputedStyle(e.currentTarget).gridTemplateColumns.split(' ').length
+    const steps:Record<string,number>={ArrowUp:-columns,ArrowDown:columns,ArrowLeft:-1,ArrowRight:1}
+    if(index<0||!steps[e.key])return
+    e.preventDefault()
+    items[(index+steps[e.key]+items.length)%items.length].focus()
   }
   function keys(e:KeyboardEvent<HTMLTextAreaElement>){
     if(e.nativeEvent.isComposing||composing.current||e.keyCode===229)return
@@ -166,12 +190,14 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
       void send()
     }
   }
-  return <footer className="write-area" ref={root}>
+  return <footer className="write-area" ref={root} onBlur={e=>{
+      if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setPopup(null)
+    }}>
     {hasResult&&!dm&&<button className="result-link" onClick={result}>
       <Radio size={15}/>{space.selected?.steps===space.selected?.total?'測試完成':'測試已停止'} · {space.selected?.steps} 則
       <b>查看詳情</b>
     </button>}
-    <div className="quick">
+    <div id="quick-menu" className={'quick'+(popup==='quick'?' open':'')} onClick={()=>setPopup(null)}>
       {!dm&&<button className={'compact-test'+(space.running?' active':'')} onClick={test}>
         {space.running?<Radio size={15}/>:<Play fill="currentColor" size={13}/>}
         {space.running?space.selected?.steps+' / '+space.selected?.total+' 則':'開始測試'}
@@ -183,23 +209,26 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
       {dm&&<button disabled={busy} onClick={()=>insert('時間')}>台北時間</button>}
     </div>
     {tooLong&&<div role="alert" className="write-error"><CircleAlert size={15}/>上限 2,000，請刪減 {length-2000} 個字元。</div>}
-    {problem&&<div role="alert" className="write-error"><CircleAlert size={15}/>{problem}<button disabled={busy||!online} onClick={send}>重試</button></div>}
+    {problem&&<div role="alert" className="write-error"><CircleAlert size={15}/><span>{problem.message}</span>{problem.retry&&<button disabled={busy||!online} onClick={send}>重試</button>}</div>}
     {blocked&&!problem&&!tooLong&&<div className="dot-warning"><Plug size={15}/>Dot 尚未訂閱，訊息只會留在房間。<button onClick={connect}>連接</button></div>}
     <div className={'compose'+(problem||tooLong?' fault':'')}>
       {quote&&<div className="draft-quote">
         <Quote size={16}/><div><b>引用 {quote.author}</b><span>{quote.excerpt}</span></div>
         <IconButton label="取消引用" disabled={busy} onClick={()=>updateQuote()}><X size={17}/></IconButton>
       </div>}
-      {popup&&<div className={'chooser '+(popup==='emoji'?'emoji':'mentions')}>
+      {popup&&popup!=='quick'&&<div id="composer-choices" role={mentioning?'listbox':'group'} aria-label={mentioning?'提及對象':'表情符號'}
+        className={'chooser '+(popup==='emoji'?'emoji':'mentions')}>
         {popup==='emoji'?<>
-          <div className="picker-title">表情符號<IconButton label="關閉表情符號" onClick={()=>setPopup(null)}><X size={16}/></IconButton></div>
-          <div className="emoji-grid">{emoji.map(v=><button key={v} onClick={()=>insert(v)}>{v}</button>)}</div>
-        </>:choices.map((b,i)=><button type="button" className={i===choose?'highlight':''} key={b}
+          <div className="picker-title">表情符號<IconButton label="關閉表情符號" onClick={()=>{setPopup(null);emojiTrigger.current?.focus()}}><X size={16}/></IconButton></div>
+          <div className="emoji-grid" ref={grid} onKeyDown={moveEmoji}>{emoji.map((v,i)=><button key={v} tabIndex={i===0?0:-1} onClick={()=>insert(v)}>{v}</button>)}</div>
+        </>:choices.map((b,i)=><button type="button" role="option" id={'mention-'+b} aria-selected={i===choose} tabIndex={-1} className={i===choose?'highlight':''} key={b}
           onPointerMove={()=>setChoose(i)} onMouseDown={e=>e.preventDefault()} onClick={()=>insert('@'+names[b]+' ')}>
           <Avatar id={b} size={32}/><b>@{names[b]}</b><small>{b==='dot'&&space.selected?.subs?'已訂閱':descriptions[b]}</small>
         </button>)}
       </div>}
       <textarea id="message-field" ref={input} rows={1} aria-invalid={tooLong} readOnly={busy} value={text}
+        aria-controls={mentioning?'composer-choices':undefined} aria-autocomplete="list"
+        aria-activedescendant={mentioning&&choices[choose]?'mention-'+choices[choose]:undefined}
         aria-label="撰寫訊息" placeholder={dm?'傳給 '+names[id]+'…':'輸入訊息或 @Bot…'}
         onChange={e=>change(e.target.value,e.target.selectionStart,!composing.current)}
         onClick={()=>setPopup(null)}
@@ -207,21 +236,25 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
         onCompositionEnd={()=>{composing.current=false}}
         onKeyDown={keys}/>
       <div className="compose-bar">
+        <IconButton className="quick-toggle" ref={quickTrigger} label="快速測試" aria-expanded={popup==='quick'} aria-controls="quick-menu"
+          onClick={()=>setPopup(popup==='quick'?null:'quick')}><Zap/></IconButton>
         <IconButton label="提及 Bot" aria-expanded={popup==='mention'||popup==='auto'} disabled={busy}
-          onClick={()=>{setChoose(0);setPopup(popup==='mention'||popup==='auto'?null:'mention')}}><AtSign/></IconButton>
-        <IconButton label="表情符號" aria-expanded={popup==='emoji'} disabled={busy}
+          aria-haspopup="listbox" onClick={()=>{setChoose(0);setPopup(mentioning?null:'mention')}}><AtSign/></IconButton>
+        <IconButton ref={emojiTrigger} label="表情符號" aria-expanded={popup==='emoji'} disabled={busy}
           onClick={()=>setPopup(popup==='emoji'?null:'emoji')}><Smile/></IconButton>
         {status&&!status.rows.length&&<StatusButton open={status.open}/>}
         <div className="hint">
           {length>=1700?<span className={length>=2000?'danger':'tabular'}>{length} / 2,000</span>:
             <span className="key-hint"><kbd>Enter</kbd> 傳送 <i/> <kbd>Shift + Enter</kbd> 換行</span>}
         </div>
-        <button className="send" disabled={tooLong||!online||!space.loaded||!text.trim()||busy} aria-label="傳送" title="傳送"
+        <button className="send" disabled={tooLong||!online||!space.loaded||!text.trim()||busy} aria-label={busy?'傳送中':'傳送'} title={busy?'傳送中':'傳送'}
           onMouseDown={e=>e.preventDefault()} onClick={send}>
-          {busy?<LoaderCircle size={18} className="spin"/>:<Send size={18}/>}<span>傳送</span>
+          {busy?<LoaderCircle size={18} className="spin"/>:<Send size={18}/>}<span>{busy?'傳送中':'傳送'}</span>
         </button>
       </div>
     </div>
+    {busy&&<small className="send-state" role="status">傳送中…</small>}
+    {space.transport==='離線'&&<small className="send-state">連線恢復後可使用傳送功能</small>}
     {status&&status.rows.length>0&&<StatusLine key={id} {...status}/>}
   </footer>
 }
