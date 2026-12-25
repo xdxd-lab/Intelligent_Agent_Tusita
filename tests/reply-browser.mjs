@@ -5,7 +5,7 @@ import {withLocalWorker} from './local-worker.mjs'
 
 const options={
   config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql'],
-  ready:async base=>(await fetch(base+'/api/ping',{signal:AbortSignal.timeout(2000)})).ok
+  ready:async base=>(await fetch(base+'/api/ping',{redirect:'error',signal:AbortSignal.timeout(2000)})).ok
 }
 
 async function views(page,stage){

@@ -1,9 +1,11 @@
+import {seatResolver} from './seatNames'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { acceptsRooms,clockChanged,replyWaitMs,unanswered,api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
+import { acceptsRooms,clockChanged,replyWaitMs,unanswered,api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Seat,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
 const fresh=(id:string):Feed=>({id,loaded:false,items:[],older:false})
 const none:Msg[]=[]
 export function useSpace(id:string,notify:Notifier){
   const [feed,setFeed]=useState<Feed>(()=>fresh(id))
+  const [seats,setSeats]=useState<Seat[]>([])
   const [rooms,setRooms]=useState<Room[]>([])
   const [seen,setSeen]=useState<Record<string,number>>({})
   const [now,setNow]=useState(0)
@@ -12,7 +14,8 @@ export function useSpace(id:string,notify:Notifier){
   const [paging,setPaging]=useState(false)
   const refresh=useRef(()=>{})
   const abort=useRef<AbortController|null>(null)
-  const log=feed.id===id?feed.items:none
+  const resolveSeats=useMemo(()=>seatResolver(seats),[seats])
+  const log=useMemo(()=>feed.id===id?resolveSeats(feed.items):none,[feed,id,resolveSeats])
   const older=feed.id===id && feed.older
   const loaded=feed.id===id && feed.loaded
   const selected=rooms.find(r=>r.id===id)
@@ -77,6 +80,8 @@ export function useSpace(id:string,notify:Notifier){
         list=v.rooms
         version=v.roomsVersion
         setRooms(list)
+        const roster=v.seats??[]
+        setSeats(old=>JSON.stringify(old)===JSON.stringify(roster)?old:roster)
       }
       if(v.rooms||v.messages.length||clockChanged(displayTime,v.now,list,due.current)){
         displayTime=v.now
@@ -172,7 +177,7 @@ export function useSpace(id:string,notify:Notifier){
     }catch(e){if(!signal.aborted)notify((e as Error).message,true)}
     finally{if(!signal.aborted)setPaging(false)}
   }
-  return {log,rooms,selected,pending,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
+  return {log,seats,rooms,selected,pending,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
 }
 export type Space=ReturnType<typeof useSpace>
 

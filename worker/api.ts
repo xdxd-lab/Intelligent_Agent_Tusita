@@ -1,3 +1,6 @@
+import {oauth} from './oauth.ts'
+import {manageSeats,seats} from './seats.ts'
+import {admin,denied,sessionKey,sessionValid} from './admin.ts'
 import {direct, history, init, relay, reply, sendOnce, snapshot} from './core.ts'
 import {clean, cursor, InputError, readObject, record, roomId} from './input.ts'
 import {rpc} from './mcp.ts'
@@ -12,7 +15,7 @@ const methods = new Map([
   ['/mcp', 'POST']
 ])
 
-function live(request:Request, db:D1Database, owner?:string) {
+function live(request:Request, db:D1Database, owner?:string, session?:string) {
   if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
     return json({error:'需要 WebSocket 連線'}, 426, {Upgrade:'websocket'})
   }
@@ -27,13 +30,17 @@ function live(request:Request, db:D1Database, owner?:string) {
     if (busy) return
     busy = true
     try {
+      if (session && !await sessionValid(db,session)) {
+        server.close(1008,'session expired')
+        return
+      }
       const query: unknown = JSON.parse(e.data)
       if (!record(query)) throw new InputError('格式錯誤')
       // Preserve the original query budget outside the optional version hint.
       if (e.data.length > 256 && JSON.stringify({...query,roomsVersion:undefined}).length > 256) {
         throw new InputError('格式錯誤')
       }
-      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion)
+      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db) : undefined)
       if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(state))
     } catch (error) {
       if (error instanceof InputError || error instanceof SyntaxError) server.close(1008, 'invalid request')
@@ -98,16 +105,24 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
 
 export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Background):Promise<Response> {
   const {pathname:path, origin, hostname, searchParams:params} = new URL(request.url)
-  const method = methods.get(path)
+  const enabled = env.TUSITA_ADMIN_LOGIN === '1'
+  if (enabled && (path === '/admin'||path.startsWith('/oauth/')||path.startsWith('/.well-known/oauth-'))) {
+    return oauth(request,env)
+  }
+  const credentials = enabled && ['/api/admin/setup','/api/admin/login','/api/admin/logout'].includes(path)
+  const managing = enabled && path === '/api/seats'
+  const method = managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
   if (!method) return json({error:'找不到服務'}, 404)
   if (request.method !== method) return json({error:'請求方法錯誤'}, 405, {Allow:method})
   const source = request.headers.get('origin')
   if (source !== null && source !== origin) return json({error:'來源不符'}, 403)
   const db = env.DB
-  const owner = env.BOTSPACE_OWNER_ID
+  const owner = enabled ? undefined : env.BOTSPACE_OWNER_ID
+  let session:string|undefined
   // Host checks keep a fresh checkout local. They do not authenticate a public caller.
   // A hosted install also needs a trusted reverse proxy that overwrites the identity header.
-  if (path !== '/mcp' && path !== '/api/ping') {
+  if (enabled && path !== '/mcp' && (method === 'POST' || path === '/api/live') && source !== origin) return denied(403)
+  if (!enabled && path !== '/mcp' && path !== '/api/ping') {
     if (owner) {
       if (request.headers.get('oai-authenticated-user-id') !== owner) return json({error:'需要網站擁有者身分'}, 403)
     } else if (!['localhost','127.0.0.1','[::1]'].includes(hostname)) {
@@ -116,10 +131,16 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   }
   try {
     if (path === '/api/ping') return json({now:Date.now()})
-    if (path === '/api/live') return live(request, db, owner)
+    if (credentials) return await admin(request,env,path)
+    if (enabled && path !== '/mcp') {
+      session = await sessionKey(request,db)
+      if (!session) return denied()
+    }
+    if (managing) return await manageSeats(request,db)
+    if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {
       const data = await readObject(request)
-      if (path === '/mcp') return await rpc(db, request, data, owner)
+      if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined)
       const id = roomId(data.room === undefined ? params.get('room') ?? 'lobby' : data.room)
       return await write(db, ctx, path, data, id, owner)
     }
@@ -127,7 +148,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (path === '/api/state') {
       const after = cursor(params.get('after') ?? 0)
       if (!params.has('after')) await init(db)
-      return json(await snapshot(db, id, after, owner, params.get('roomsVersion')))
+      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db) : undefined))
     }
     const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
     return json(await history(db, id, before))

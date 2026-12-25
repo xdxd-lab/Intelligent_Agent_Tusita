@@ -115,7 +115,7 @@ export function Result({space}:{space:Space}){
     </dl>
     {series.length?<><div className="stage-list">
       {series.map((m,i)=><div key={m.id} className="stage">
-        <Avatar id={m.author} size={30}/>
+        <Avatar id={m.author} avatar={m.seatAvatar} size={30}/>
         <span><b>{speaker(m)}</b> · 第 {Math.floor(i/2)+1} 輪</span>
         <code>{m.body.match(/〔(\d+)〕/)?.[1]}</code>
         <small>{i===0?'起點':'+'+relayTime(intervals[i-1])}</small>

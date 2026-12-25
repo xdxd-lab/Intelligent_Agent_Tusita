@@ -1,3 +1,4 @@
+import type {Seat} from './seats.ts'
 import {ruleReply} from '../lib/mentions.ts'
 import {clean, InputError} from './input.ts'
 
@@ -55,13 +56,13 @@ export async function history(db:D1Database, room:string, before=Number.MAX_SAFE
 }
 
 // The version describes exactly what this caller sees, including elapsed relay deadlines.
-async function roomVersion(list:Room[], now:number) {
-  const data = JSON.stringify([list, list.map(r => r.until_at > now)])
+async function roomVersion(list:Room[], now:number, roster?:Seat[]) {
+  const data = JSON.stringify([list, list.map(r => r.until_at > now), ...(roster ? [roster] : [])])
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data))
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('')
 }
 
-export async function snapshot(db:D1Database, id:string, after:number, owner?:string, knownVersion?:unknown) {
+export async function snapshot(db:D1Database, id:string, after:number, owner?:string, knownVersion?:unknown, roster?:Seat[]) {
   const list = await rooms(db, owner)
   const room = list.find(r => r.id === id)
   if (!room) throw new InputError('找不到房間', 404)
@@ -74,9 +75,9 @@ export async function snapshot(db:D1Database, id:string, after:number, owner?:st
   const truncated = messages.length > pageSize
   if (truncated) messages.pop()
   const now = Date.now()
-  const roomsVersion = await roomVersion(list, now)
+  const roomsVersion = await roomVersion(list, now, roster)
   const unchanged = typeof knownVersion === 'string' && knownVersion.length === 64 && knownVersion === roomsVersion
-  return {rooms:unchanged ? undefined : list, roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
+  return {rooms:unchanged ? undefined : list, ...(roster&&!unchanged?{seats:roster}:{}), roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
 }
 
 export async function post(db:D1Database, room:string, author:string, body:string, event:string) {
@@ -90,9 +91,9 @@ const replyEvent = (id:number) => 'reply:'+id
 
 // Only a new message may trigger a notification. A retry can repair a failed reply.
 // Concurrent repairs are safe because post() enforces the same unique reply event.
-export async function sendOnce(db:D1Database, room:string, author:'you'|'assistant', text:unknown, event:string) {
+export async function sendOnce(db:D1Database, room:string, author:string, text:unknown, event:string, insert=post) {
   const body = clean(text)
-  const inserted = await post(db, room, author, body, event)
+  const inserted = await insert(db, room, author, body, event)
   if (inserted) return {message:inserted, duplicate:false, needsReply:true}
   const prior = await db.prepare('SELECT * FROM messages WHERE event=?').bind(event).first<Msg>()
   if (!prior) throw Error('Missing message after event conflict')

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readdirSync,readFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {Miniflare} from 'miniflare'
+import {offlineWorker} from './offline.mjs'
 import ts from 'typescript'
 
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
@@ -29,10 +29,10 @@ const entry=`
    return response
   }
  }`
-const mf=new Miniflare({
+const mf=offlineWorker({
  modules:[
   {type:'ESModule',path:'entry.js',contents:entry},
-  ...['worker/index.ts','worker/api.ts','worker/core.ts','worker/input.ts','worker/mcp.ts',
+  ...['worker/index.ts','worker/api.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/core.ts','worker/input.ts','worker/mcp.ts',
       'worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
   {type:'ESModule',path:'package.json',contents:'export default '+source('package.json')},
   {type:'ESModule',path:'worker/vinext/server/fetch-handler',contents:'export default {fetch(){throw Error("Unexpected page request")}}'},
@@ -46,7 +46,7 @@ const mf=new Miniflare({
   const headers=status===200?{}:{location:'https://chatgpt.com/should-not-follow'}
   return Response.json({challenge:body.challenge},{status,headers})
  }
-})
+},['POST '+callback])
 test.after(()=>mf.dispose())
 const db=await mf.getD1Database('DB')
 for(const file of readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort()){

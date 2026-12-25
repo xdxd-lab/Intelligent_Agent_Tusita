@@ -1,3 +1,4 @@
+import {mentionPattern} from './seatNames'
 import { mentionsDot } from '../lib/mentions'
 import {useEffect, useRef, useState, useLayoutEffect, type ComponentProps, type KeyboardEvent, type MutableRefObject} from 'react'
 import {AtSign, Smile, Zap, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
@@ -8,9 +9,9 @@ import { StatusButton, StatusLine } from './StatusLine'
 import { Face } from './Art'
 
 const emoji=['👋','👍','🙌','🤝','💛','🎉','🙂','😆','🤔','🤖','👀','🚀','✨','🌙','🪐','💡','⚡','✅','❌','🛠️','📡','🔍','📌','📝']
-const who=['milo','luna','dot']
+const builtins=['milo','luna','dot']
 const descriptions:Record<string,string>={milo:'傳送與回音',luna:'接收與核對',dot:'需先訂閱通知'}
-const mentionPattern=/(?:^|[\s，。！、])@([a-z]{0,5})$/i
+
 type Draft={text:string;key:string;quote?:Quoted}
 export type Writer=(value:string|Msg)=>void
 type Props={
@@ -47,7 +48,15 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
   const latest=space.log.at(-1)
   const hasResult=!!space.selected?.steps&&!!latest&&isRun(latest)&&!space.running
   const matches=popup==='auto'?text.slice(0,cursor).match(mentionPattern):null
-  const choices=who.filter(b=>b.startsWith(matches?.[1].toLowerCase()||''))
+  const enabled=space.seats.filter(s=>s.enabled)
+  const who=[...builtins,...enabled.map(s=>s.id)]
+  const label=(id:string)=>enabled.find(s=>s.id===id)?.name||names[id]
+  const choices=who.filter(b=>label(b).toLowerCase().startsWith(matches?.[1].toLowerCase()||''))
+  const hasDot=mentionsDot(enabled.reduce((value,seat)=>value.replaceAll('@'+seat.name,' '),text))
+  useLayoutEffect(()=>{
+    if(popup==='auto'&&!choices.length)setPopup(null)
+    if(choose>=choices.length)setChoose(0)
+  },[popup,choices.length,choose])
   const mentioning=popup==='auto'||popup==='mention'
   useLayoutEffect(()=>{
     if(popup==='emoji')grid.current?.querySelector('button')?.focus({preventScroll:true})
@@ -57,7 +66,6 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
       root.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
     }
   },[popup,mentioning,choose])
-  const hasDot=mentionsDot(text)
   const blocked=hasDot&&!space.selected?.subs
   useLayoutEffect(()=>{
     current.current=id
@@ -102,7 +110,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     setChoose(0)
     setErrors(prev=>({...prev,[id]:undefined}))
     const match=t.slice(0,pos).match(mentionPattern)
-    if(auto&&match&&who.some(w=>w.startsWith(match[1].toLowerCase())))setPopup('auto')
+    if(auto&&match&&who.some(w=>label(w).toLowerCase().startsWith(match[1].toLowerCase())))setPopup('auto')
     else setPopup(null)
   }
   function updateQuote(next?:Quoted){
@@ -180,7 +188,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
       }
       if((e.key==='Enter'&&!e.shiftKey)||e.key==='Tab'&&!e.shiftKey){
         e.preventDefault()
-        insert('@'+names[choices[choose]||choices[0]]+' ')
+        insert('@'+label(choices[choose]||choices[0])+' ')
         return
       }
     }
@@ -213,7 +221,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     {blocked&&!problem&&!tooLong&&<div className="dot-warning"><Plug size={15}/>Dot 尚未訂閱，訊息只會留在房間。<button onClick={connect}>連接</button></div>}
     <div className={'compose'+(problem||tooLong?' fault':'')}>
       {quote&&<div className="draft-quote">
-        <Quote size={16}/><div><b>引用 {quote.author}</b><span>{quote.excerpt}</span></div>
+        <Quote size={16}/><div><b>引用 {space.seats.find(s=>s.id===quote.author)?.name||quote.author}</b><span>{quote.excerpt}</span></div>
         <IconButton label="取消引用" disabled={busy} onClick={()=>updateQuote()}><X size={17}/></IconButton>
       </div>}
       {popup&&popup!=='quick'&&<div id="composer-choices" role={mentioning?'listbox':'group'} aria-label={mentioning?'提及對象':'表情符號'}
@@ -222,8 +230,8 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
           <div className="picker-title">表情符號<IconButton label="關閉表情符號" onClick={()=>{setPopup(null);emojiTrigger.current?.focus()}}><X size={16}/></IconButton></div>
           <div className="emoji-grid" ref={grid} onKeyDown={moveEmoji}>{emoji.map((v,i)=><button key={v} tabIndex={i===0?0:-1} onClick={()=>insert(v)}>{v}</button>)}</div>
         </>:choices.map((b,i)=><button type="button" role="option" id={'mention-'+b} aria-selected={i===choose} tabIndex={-1} className={i===choose?'highlight':''} key={b}
-          onPointerMove={()=>setChoose(i)} onMouseDown={e=>e.preventDefault()} onClick={()=>insert('@'+names[b]+' ')}>
-          <Avatar id={b} size={32}/><b>@{names[b]}</b><small>{b==='dot'&&space.selected?.subs?'已訂閱':descriptions[b]}</small>
+          onPointerMove={()=>setChoose(i)} onMouseDown={e=>e.preventDefault()} onClick={()=>insert('@'+label(b)+' ')}>
+          <Avatar id={b} avatar={enabled.find(s=>s.id===b)?.avatar} size={32}/><b>@{label(b)}</b><small>{b==='dot'&&space.selected?.subs?'已訂閱':descriptions[b]||'AI 席位'}</small>
         </button>)}
       </div>}
       <textarea id="message-field" ref={input} rows={1} aria-invalid={tooLong} readOnly={busy} value={text}
@@ -233,7 +241,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
         onChange={e=>change(e.target.value,e.target.selectionStart,!composing.current)}
         onClick={()=>setPopup(null)}
         onCompositionStart={()=>{composing.current=true;setPopup(null)}}
-        onCompositionEnd={()=>{composing.current=false}}
+        onCompositionEnd={e=>{composing.current=false;change(e.currentTarget.value,e.currentTarget.selectionStart,true)}}
         onKeyDown={keys}/>
       <div className="compose-bar">
         <IconButton className="quick-toggle" ref={quickTrigger} label="快速測試" aria-expanded={popup==='quick'} aria-controls="quick-menu"

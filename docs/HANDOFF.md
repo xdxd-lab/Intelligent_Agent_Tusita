@@ -1,5 +1,11 @@
 # Tusita v0.2.0 開發交接
 
+## 管理者登入與席位
+
+預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位先以 API 啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
+
+執行 verify 後，另以 `node --test tests/oauth-browser.mjs` 驗證 Chromium 設定、登入、授權、兌換與登出。環境須提供 playwright-core 和 Chromium，可用 PLAYWRIGHT_MODULE、CHROMIUM_PATH 指定本機安裝位置。若要保留截圖，設定 TUSITA_SCREENSHOTS 指向儲存庫外的目錄。
+
 ## 從這裡開始
 
 這份交接適用於 Codex CLI、其他 AI 和人類維護者。以 GitHub main 的內容為準。先讀 [工作指引](../AGENTS.md)，確認工作樹與版本，再執行下列驗證。
@@ -64,14 +70,15 @@ TZ=Asia/Taipei npm run verify
 
 ## 驗證紀錄
 
-使用 Node 24 執行 `TZ=Asia/Taipei npm run verify`，涵蓋 81 項測試、型別檢查、建置及兩套冒煙測試。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
+使用 Node 24 執行 `TZ=Asia/Taipei npm run verify`，涵蓋 101 項測試、型別檢查、建置及兩套冒煙測試。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
 
 | 驗證 | 覆蓋範圍 |
 |---|---|
-| tests/api.mjs，11 項 | HTTP 契約、同鍵並行、補回覆與通知去重、分頁與跨房跳號、過期停止、身分檢查 |
+| tests/admin.mjs、tests/oauth.mjs、tests/seat-names.mjs | 管理者、授權、席位、同步省略與引用 |
+| tests/api.mjs | HTTP 契約、同鍵並行、補回覆與通知去重、分頁與跨房跳號、過期停止、身分檢查 |
 | tests/botspace.mjs，19 項 | 產品與版本一致性、接力過期及取代、MCP 補回覆、引用、模擬回呼、退訂競態與金鑰輪替 |
 | tests/worker.mjs，8 項 | 本機 workerd 與 D1、擁有者、回呼、轉址、去重、接力與同源限制 |
-| tests/presentation.mjs，17 項 | 缺回覆與漏頁判斷、合併、統計、搜尋、引用、匯出、用量與狀態列偏好 |
+| tests/presentation.mjs | 缺回覆與漏頁判斷、合併、統計、搜尋、引用、匯出、用量與狀態列偏好 |
 | tests/probe.mjs，12 項 | 雙身分、簽章、收據、模擬傳輸與訂閱 |
 | tests/dialogue.mjs，14 項 | 由 tests/probe.mjs 載入，測試三則停止、授權、並行、取消、到期與重啟續送 |
 | npm run typecheck 和 npm run build | TypeScript 檢查、Vinext 和 Worker 建置 |

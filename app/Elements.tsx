@@ -10,7 +10,9 @@ export function SeatAvatar({seat,size=44}:{seat:typeof seats[number];size?:numbe
   </span>
 }
 
-export function Avatar({id,size=44,status=false}:{id:string;size?:number;status?:boolean}){
+export function Avatar({id,size=44,status=false,avatar}:{id:string;size?:number;status?:boolean;avatar?:string}){
+  const seat=avatar&&seats.find(color=>color===avatar)
+  if(seat)return <SeatAvatar seat={seat} size={size}/>
   if(id==='dot'||id==='assistant')return <SeatAvatar seat="mint" size={size}/>
   return <span aria-hidden="true" className={'avatar '+id} style={{width:size,height:size}}>
     {bots.includes(id)?<Face id={id} size={size}/>:id==='you'?'我':<Plug size={size*.48}/>}

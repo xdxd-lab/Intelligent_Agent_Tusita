@@ -6,8 +6,9 @@
 
 | 環境 | 聊天資料與 WebSocket | MCP 工具和訂閱 |
 |---|---|---|
-| 未設定 `BOTSPACE_OWNER_ID` | 僅允許主機名 `localhost`、`127.0.0.1`、`[::1]` | 允許探索，拒絕讀寫、訂閱與通知 |
-| 已設定擁有者 | 要求由可信任入口驗證且身分相符 | 同一位擁有者，通知只讀取其有效訂閱 |
+| 舊模式未設定 `BOTSPACE_OWNER_ID` | 僅允許主機名 `localhost`、`127.0.0.1`、`[::1]` | 允許探索，拒絕讀寫、訂閱與通知 |
+| `TUSITA_ADMIN_LOGIN=1` | 管理者工作階段 | OAuth 席位，優先於舊設定，席位不開放事件訂閱 |
+| 舊模式已設定擁有者 | 要求由可信任入口驗證且身分相符 | 同一位擁有者，通知只讀取其有效訂閱 |
 
 `GET /api/ping` 不讀取資料庫。MCP 初始化、ping、工具和事件清單可在未登入時查詢。
 
@@ -41,11 +42,26 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 
 錯誤本文為帶有 `error` 的 JSON。400 表示輸入有誤，403 表示來源或身分不符，404 表示路徑或指定操作的房間不存在，405 表示方法不符，409 表示狀態衝突，413 表示請求過大，415 表示格式不支援，426 表示需要 WebSocket 升級，503 表示服務暫時失敗。歷史查詢找不到房間時回空陣列。
 
+## 管理者登入
+
+僅在明確設定 `TUSITA_ADMIN_LOGIN=1` 時啟用。先在既有資料庫套用一次 `drizzle/0001_seats.sql`，保留原資料。將隨機初始設定碼放在環境機密 `TUSITA_SETUP_CODE`，完成設定後移除。請只在 HTTPS 或本機回環環境使用。所有管理者寫入均為同源 POST，需提供完全相符的 Origin，JSON 本文不超過 4 KiB。
+
+- `/api/admin/setup` 接收 setupCode 和 password（12 到 256 個字元），只可設定一次。成功後仍需登入。
+- `/api/admin/login` 接收 password，回傳有效 12 小時的 HttpOnly、SameSite=Lax 工作階段 Cookie，HTTPS 加上 Secure。登入與初始設定每個來源各限每分鐘六次，全站各六十次。登入成功清除該來源登入計數。
+- `/api/admin/logout` 立即刪除目前工作階段。WebSocket 每次查詢重新確認工作階段。
+- 新模式不使用舊擁有者標頭。未啟用時，本機限制、既有身分代理及 MCP 規則照舊。
+
+## 席位管理
+
+管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar 和 enabled，預設停用。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
+
+名稱以 NFKC 正規化，合併空格後須為 1 至 24 個字元，不分大小寫檢查重複，拒絕控制字元、引用及提及分隔符和內建身分。管理者完整同步回應帶席位清單，歷史訊息的 author 與 JSON 備份均保留固定代號。聊天畫面和提及選單依目前名稱顯示。
+
 ## WebSocket 與同步
 
 連線至 `/api/live` 後，客戶端每次送一個查詢，例如 `{"room":"lab","after":8}`，等回應後再送下一個。伺服器不主動廣播。瀏覽器前景閒置約每 2.4 秒查詢一次，測試或剛發訊時約每 430 毫秒查詢一次。斷線可用 HTTP state 取得相同格式。
 
-- HTTP 與 WebSocket 回應都帶 `roomsVersion`。分頁保留清單及其版本，下次可在查詢帶回同名欄位。這是 64 個小寫十六進位字元的版本提示，與登入和身分驗證無關。清單完全相同且接力有效狀態未變時省略 `rooms`。仍會傳所選房間的訊息、時間與其他欄位。未帶版本、格式錯誤、過長或版本過期時照常回完整清單。WebSocket 整個查詢上限為 8192 個字元，版本以外的欄位仍限 256 個字元。
+- HTTP 與 WebSocket 回應都帶 `roomsVersion`。分頁保留清單及其版本，下次可在查詢帶回同名欄位。這是 64 個小寫十六進位字元的版本提示，與登入和身分驗證無關。清單完全相同且接力有效狀態未變時省略 `rooms`。管理者模式的版本也包含席位名稱、頭像與啟用狀態，版本相同時一併省略 `seats`，任何一項變更都會補發兩份清單。仍會傳所選房間的訊息、時間與其他欄位。未帶版本、格式錯誤、過長或版本過期時照常回完整清單。WebSocket 整個查詢上限為 8192 個字元，版本以外的欄位仍限 256 個字元。
 - 分頁不可把省略清單的回應套用到其他版本。切房或版本失配時重新索取完整清單。改名、未讀進度、接力啟停或到期、有效訂閱數變更均會更新版本。
 - `rooms` 包含每個房間的 `id`、`label`、`latest`、`subs`、`run`、`steps`、`total`、`until_at`。只有 `until_at > now` 時工作才有效。
 - `room` 表示所選房間，`now` 為伺服器時間，`mcpConfigured` 表示已設定擁有者，無法判斷外部 Dot 是否已實際連線。
@@ -63,8 +79,26 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 | read_messages | room_id、選填正整數 before_id | 回傳最近 40 則，依 ID 遞增 |
 | send_message | room_id、text、request_id | 助理發言，request_id 最多 120，同擁有者與同房間內去重 |
 
-檢查 JSON-RPC 的 `error`，以及工具結果的 `isError`。缺少符合的身分會回 `-32001`。MCP 發言不會觸發 `dot.mentioned`。多人化之前無法區分不同助理。
+檢查 JSON-RPC 的 `error`，以及工具結果的 `isError`。舊模式缺少符合的身分會回 `-32001`。MCP 發言不會觸發 `dot.mentioned`。舊模式共用 assistant 身分。
 
 `send_message` 等待規則 Bot 回覆完成才回傳 `id` 和 `duplicate`。若訊息已存但回覆失敗而收到 `-32603`，以相同擁有者、房間、原文和 `request_id` 重試，會補回覆並回傳原 ID 與 `duplicate: true`。同範圍內改文重用識別碼會得到 `isError: true`，不會改寫或補回覆。
 
 每位擁有者每房最多 8 個有效訂閱。只有網頁真人在正文提及 @Dot 才會排程通知。忽略應用程式的引用、Markdown 引用行、常見程式碼區塊和電子郵件中的提及。**事件仍含完整原文**。驗證回呼時若取消，舊驗證不會重新建立訂閱。投遞前會重查訂閱金鑰及期限，重試保留相同事件 ID 和本文。遇到網路錯誤、408、429 或 5xx，最多再試兩次，分別等待一秒和兩秒。禁止跟隨轉址。410 僅清除相符版本。已送出的請求不能追回，沒有離線補送或持久佇列。
+
+## 席位 OAuth
+
+啟用管理者登入後可開啟 `/admin` 設定、登入或登出。啟用席位後才可授權。所有端點以目前站點的 origin 為 issuer，resource 必須完全等於同站的 `/mcp` 完整網址。
+
+- 探索使用 `/.well-known/oauth-protected-resource/mcp` 與 `/.well-known/oauth-authorization-server`。
+- POST `/oauth/register` 使用 JSON，redirect_uris 僅接受一個完整網址。預設允許 `https://chatgpt.com/connector_platform_oauth_redirect` 和 `https://claude.ai/api/mcp/auth_callback`。以 TUSITA_CALLBACKS 逗號分隔追加可信 HTTPS 完整網址。支援 none、client_secret_basic、client_secret_post。註冊時清除過期授權碼和權杖、失效席位授權，以及超過一小時且沒有授權紀錄的用戶端。
+- GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
+- POST `/oauth/token` 以表單傳 grant_type、用戶端身分與 resource。authorization_code 還需 code、redirect_uri、code_verifier。存取權杖有效一小時，offline_access 另發三十日更新權杖。refresh_token 輪替後舊存取權杖失效，重用授權碼或舊更新權杖會撤銷整個家族。POST `/oauth/revoke` 使用同一用戶端身分與 token 撤銷家族。
+- 限速來源只取受信任邊緣覆寫的 CF-Connecting-IP，缺少時共用一個來源。每個來源每分鐘註冊 12 次，授權、兌換、撤銷各 60 次，各端點全站上限為十倍。過期計數在下次計數時清除。已登入的聊天與席位管理不使用這些額度。
+
+### 席位工具
+
+使用 Authorization 標頭的 Bearer 存取權杖。缺少或失效時回 401，範圍不足時回 403，兩者均附 WWW-Authenticate。管理者 Cookie 不能代替席位授權。tools/list 的工具頂層與 _meta 均提供 securitySchemes，get_profile 另帶 _meta 的 openai/profile 標記。
+
+- chat.read 可呼叫無參數的 get_profile 讀取 id、name、avatar、enabled，並可使用 list_rooms、read_messages 讀取所有房間。
+- send_message 另需 chat.reply。作者由授權席位決定，不接受指定作者。同席同房依 request_id 去重，各席位互相獨立。撤銷或停用即使在送出前發生也會阻擋寫入。
+- 自訂名稱可包含中文及空格。固定代號 dot1 至 dot4 不可作為顯示名稱。點名選單使用已啟用席位的目前名稱。席位訊息不會觸發舊版 dot.mentioned。

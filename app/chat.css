@@ -27,8 +27,8 @@ article{
   animation:reveal var(--surface-time) var(--ease);min-width:0;
 }
 article .message{display:flex;flex-direction:column;align-items:flex-start;min-width:0;max-width:min(81%,44rem)}
-.byline{display:flex;align-items:center;gap:var(--gap-sm);margin-bottom:6px;line-height:1.4;min-height:22px}
-.byline b{font-weight:710;font-size:.97rem}
+.byline{max-width:100%;display:flex;align-items:center;gap:var(--gap-sm);margin-bottom:6px;line-height:1.4;min-height:22px}
+.byline b{overflow-wrap:anywhere;font-weight:710;font-size:.97rem}
 .byline time{font-size:.77rem}
 .byline .lucide-check{color:var(--green);margin-left:-4px}
 .bot-label{font-size:.75rem;letter-spacing:.045em;font-weight:720;padding:1px 5px;border-radius:6px;line-height:1.4}
@@ -139,8 +139,8 @@ article .message{display:flex;flex-direction:column;align-items:flex-start;min-w
   animation:surface var(--surface-time) var(--ease);z-index:1;
 }
 .mentions button{width:100%;display:flex;gap:9px;border-radius:11px;padding:8px 9px;justify-content:flex-start}
-.mentions b{font-size:.925rem}
-.mentions small{margin-left:auto;text-align:right}
+.mentions b{min-width:0;overflow-wrap:anywhere;font-size:.925rem}
+.mentions small{flex-shrink:0;margin-left:auto;text-align:right}
 .mentions .highlight{background:var(--soft)}
 .picker-title{display:flex;align-items:center;justify-content:space-between;padding-left:8px;font-size:.875rem;color:var(--muted)}
 .emoji-grid{display:grid;grid-template-columns:repeat(6,1fr)}
@@ -216,6 +216,7 @@ article .message{display:flex;flex-direction:column;align-items:flex-start;min-w
 }
 .draft-quote{justify-content:space-between;min-width:0}
 .draft-quote>div{display:grid;min-width:0;gap:2px;flex:1}
+.draft-quote b{overflow-wrap:anywhere}
 .draft-quote>svg,.draft-quote b{color:var(--link)}
 .draft-quote .icon{height:34px}
 .draft-quote span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

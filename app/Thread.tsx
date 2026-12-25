@@ -80,7 +80,7 @@ const Row=memo(function Row({m,active,failed,online,refresh,keyText,highlighted,
   return <div>
     {newDay&&<div className="day"><span>{newDay}</span></div>}
     <article data-msg={m.id} tabIndex={active?0:-1} aria-describedby="message-keys" className={(mine?'mine ':'')+(highlighted?'hit':'')} aria-label={who+' '+date(m.sent)+' '+clock(m.sent)}>
-      <Avatar id={m.author}/>
+      <Avatar id={m.author} avatar={m.seatAvatar}/>
       <div className="message">
         <div className="byline">
           <b>{highlight(who,keyText)}</b>
@@ -109,7 +109,7 @@ const Row=memo(function Row({m,active,failed,online,refresh,keyText,highlighted,
 
 export function MessageInfo({message:m,notify,quote}:{message:Msg;notify:Notifier;quote:(m:Msg)=>void}){
   return <>
-    <div className="message-meta"><Avatar id={m.author} size={38}/><span><b>{speaker(m)}</b>
+    <div className="message-meta"><Avatar id={m.author} avatar={m.seatAvatar} size={38}/><span><b>{speaker(m)}</b>
       <small>{date(m.sent)+' '+clock(m.sent)} · #{m.id}</small></span></div>
     <div className="prompt">{m.body}</div>
     <div className="message-options">

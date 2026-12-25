@@ -36,11 +36,11 @@
 .members button,.export-options button{padding:13px 12px}
 .dialog .step-list h3{font-size:.98rem}
 .step-list>div,.message-meta{display:flex;align-items:flex-start;gap:var(--gap-md);padding:12px 0;border-top:1px solid var(--line)}
-.message-meta{align-items:center;border:none;padding:0}
+.message-meta{overflow-wrap:anywhere;align-items:center;border:none;padding:0}
 .step-list p{margin-top:3px}
 .step-list .tool-tile{width:44px;height:44px;border-radius:50%;background:var(--green-soft);color:var(--green)}
 .dot-status{display:flex;justify-content:space-between;align-items:center;gap:var(--gap-md);padding:13px 14px;border-radius:12px;background:var(--tint);font-size:.89rem;margin-bottom:15px}
-.dot-status span{display:flex;gap:var(--gap-sm);align-items:center;min-width:0}
+.dot-status>span{overflow-wrap:anywhere;display:flex;gap:var(--gap-sm);align-items:center;min-width:0}
 .dot-status b{white-space:nowrap;color:var(--muted);font-weight:600}
 .prompt{
   padding:14px 16px;font-size:.93rem;line-height:1.72;border-radius:15px;background:var(--tint);
