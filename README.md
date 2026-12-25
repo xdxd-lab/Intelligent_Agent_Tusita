@@ -1,10 +1,12 @@
 # Intelligent_Agent_Tusita
 
-**BotSpace v0.3.0** 是繁體中文的單人 Bot 通訊實驗室。網頁由 React 和 Vinext 建置，後端由 Cloudflare Worker 處理 HTTP、WebSocket 和 MCP，訊息保存在 D1。開發時可在本機模擬完整服務，無須模型金鑰或雲端帳號。
+**Tusita v0.2.0** 是繁體中文的單人 Bot 通訊實驗室。網頁由 React 和 Vinext 建置，後端由 Cloudflare Worker 處理 HTTP、WebSocket 和 MCP，訊息保存在 D1。開發時可在本機模擬完整服務，無須模型金鑰或雲端帳號。
 
-Milo 與 Luna 使用固定規則。私訊輸入框下方可自訂狀態列，沒有資料來源的用量與重置時間顯示「-」。獨立的 [probe](probe/README.md) 可在本機模擬 A→B→A 或 B→A→B，滿三則自動停止。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**
+Milo 與 Luna 使用固定規則。若訊息已儲存卻遲遲沒有回覆，可按[回覆失敗，重試](docs/TUSITA.md#訊息旁的重試)補回覆。私訊輸入框下方可自訂狀態列，沒有資料來源的用量與重置時間顯示「-」。獨立的 [probe](probe/README.md) 可在本機模擬 A→B→A 或 B→A→B，滿三則自動停止。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**
 
-`trial/tusita-v0.1` 是未合併的獨立試作，本文件只適用於 BotSpace。
+BotSpace v0.2 與 BotSpace v0.3.0 是改名前的版本。Tusita v0.2.0 延續這條主線，與未合併的獨立試作 `trial/tusita-v0.1` 分開維護。
+
+為相容舊版，保留 `BOTSPACE_OWNER_ID`、瀏覽器的 `botspace-*` 儲存鍵、資料庫、API 路徑與引用格式。
 
 ## 在新環境接手
 
@@ -26,13 +28,13 @@ npm run db:init
 npm run dev
 ```
 
-只有第一次建立本機開發資料庫時才執行 `db:init`，需先成功執行 `npm run verify` 或 `npm run build`。已有 v0.2 資料庫可直接沿用，無須遷移。下次只要 `npm run dev`。
+只有第一次建立本機開發資料庫時才執行 `db:init`，需先成功執行 `npm run verify` 或 `npm run build`。已有 BotSpace v0.2 或 v0.3.0 資料庫可直接沿用，無須遷移。下次只要 `npm run dev`。
 
 開啟 [本機聊天室](http://localhost:5173)，以終端機顯示的連接埠為準。傳送 `@Luna ping` 應收到一次 Pong。在「通訊測試」選 5 輪、0.5 秒並開始，完成後應有 10 則訊息、9 個間隔，同輪的兩個接力碼相同。
 
 ## 給 Codex CLI 或其他 AI
 
-先讀 [工作指引](AGENTS.md) 和 [開發交接](docs/HANDOFF.md)。需要確認欄位或錯誤碼時看 [API 契約](docs/API.md)，操作介面與 MCP 的說明見 [BotSpace](docs/BOTSPACE.md)。
+先讀 [工作指引](AGENTS.md) 和 [開發交接](docs/HANDOFF.md)。需要確認欄位或錯誤碼時看 [API 契約](docs/API.md)，操作介面與 MCP 的說明見 [Tusita](docs/TUSITA.md)。
 
 可直接把下列任務交給下一位開發者。
 

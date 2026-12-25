@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "BotSpace · 機器人聊天室",
+  title: "Tusita · 機器人聊天室",
   description: "私人 Bot 通訊空間，和 Milo、Luna 測試訊息接力與 Dot 連線。",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };

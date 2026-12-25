@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
+  unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
   parseReply, pingPoints, quotedMessage, relayStats, roomError, sampleStats,
   speaker, toTranscript, withQuote, botUsage, defaults, loadStatus, parseStatus, saveStatus, statusRows, statusValue, usageValue
 } from '../app/model.ts'
@@ -166,4 +166,36 @@ test('transcript includes the local calendar date, author and original newlines'
   assert.ok(t.includes('['+date(next.sent)+' '+clock(next.sent)+'] Milo'))
   assert.ok(t.startsWith('跨日驗證\n\n'))
   if(process.env.TZ==='Asia/Taipei')assert.notEqual(date(start),date(next.sent))
+})
+
+test('only saved user messages for a rule bot are eligible for a reply retry',()=>{
+  const pending = (room,body,extra={})=>{
+    const item=msg(1,{room,body,author:'you',event:'user:key',...extra})
+    return unanswered([item],{id:room,latest:item.id}).has(item.id)
+  }
+  for(const room of ['milo','luna'])assert.ok(pending(room,'早安'))
+  for(const text of ['@MiLo ping','請@Luna 回覆','> @Dot\n@Luna','@Dot @Milo @Luna'])assert.ok(pending('lab',text))
+  for(const text of ['普通文字','@Dot','「我 #7：@Milo」\n好','> @Luna','`@Milo`','```ts\n@Luna\n```',
+    '~~~\n@Milo\n~~~','team@Milo.test','\\@Luna','@Lunar'])assert.equal(pending('lab',text),false,text)
+  for(const author of ['assistant','luna','milo'])assert.equal(pending('lab','@Luna',{author}),false)
+  for(const event of ['seed1','user:','assistant:key','reply:1'])assert.equal(pending('milo','ping',{event}),false)
+})
+
+test('retry candidates require a complete suffix through the room cursor across pagination and gaps',()=>{
+  const question=msg(1,{author:'you',body:'@Luna ping',event:'user:key'})
+  const answer=msg(50,{event:'reply:'+question.id})
+  const room={id:'lab',latest:answer.id}
+  assert.equal(unanswered([question],room).size,0)
+  assert.equal(unanswered([question],undefined).size,0)
+  assert.equal(unanswered([question],{id:'ideas',latest:question.id}).size,0)
+  const old={id:'lab',items:[question],older:false,loaded:true}
+  const tail=batch(60,80)
+  const reset=applySnapshot(old,{room:'lab',messages:tail,truncated:true})
+  const current={id:'lab',latest:tail.at(-1).id}
+  assert.equal(unanswered(reset.items,current).size,0)
+  assert.equal(prependHistory(reset,'lab',question.id,[question]),reset)
+  const loaded=page=>prependHistory(reset,'lab',tail[0].id,page).items
+  assert.equal(unanswered(loaded([question,answer]),current).size,0)
+  assert.deepEqual([...unanswered(loaded([question]),current)],[question.id])
+  assert.equal(unanswered(loaded([question]),{...current,latest:current.latest+1}).size,0)
 })

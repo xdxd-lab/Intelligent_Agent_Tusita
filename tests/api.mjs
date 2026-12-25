@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {handleApi} from '../worker/api.ts'
 import {history, init, post, snapshot} from '../worker/core.ts'
-import {applySnapshot, prependHistory} from '../app/model.ts'
+import {applySnapshot, prependHistory, unanswered, replyDue, retryRequest} from '../app/model.ts'
 import {roomDB} from './room-db.mjs'
 
 function fixture(t, owner) {
@@ -203,4 +203,49 @@ test('hosted HTTP and WebSocket routes enforce the configured owner before touch
   const state = await (await get('/api/state','demo','demo')).json()
   assert.equal(state.mcpConfigured,true)
   assert.equal(state.rooms.length,5)
+})
+
+test('a failed background reply becomes retryable on the server clock and clears across tabs', async t => {
+  const {db,sql,send,work} = fixture(t, 'demo')
+  await init(db)
+  let notifications = 0
+  t.mock.method(globalThis,'fetch',async () => {
+    notifications++
+    return new Response(null,{status:204})
+  })
+  sql.prepare("INSERT INTO subscriptions VALUES('test','lab','demo','https://chatgpt.com/fixture',?,?)")
+    .run('whsec_'+Buffer.alloc(32,1).toString('base64'), Date.now()+60000)
+  sql.exec(`CREATE TEMP TRIGGER fail_reply BEFORE INSERT ON messages
+    WHEN NEW.event LIKE 'reply:%' BEGIN SELECT RAISE(ABORT,'reply failed'); END`)
+  const original = {room:'lab',key:'same:key',text:'「我 #7：＠Luna」\n@Dot @Milo hello'}
+  const submit = async data => (await send('/api/send',data,{'oai-authenticated-user-id':'demo'})).json()
+  const {id} = await submit(original)
+  const failed = async () => {
+    const jobs = await Promise.allSettled(work.splice(0))
+    assert.match(jobs.at(-1).reason.message,/reply failed/)
+  }
+  await failed()
+  const page = await snapshot(db,'lab',0)
+  const message = page.messages.at(-1)
+  const ready = (items,room,now) => unanswered(items,room).has(id) && replyDue(message,now)
+  const lab = state => state.rooms.find(room=>room.id==='lab')
+  assert.equal(ready(page.messages,lab(page),message.sent+4999),false)
+  assert.equal(ready(page.messages,lab(page),message.sent+5000),true)
+  assert.deepEqual(retryRequest(message),original)
+  assert.deepEqual(await submit(retryRequest(message)),{id,duplicate:true})
+  await failed()
+  const reload = await snapshot(db,'lab',0)
+  assert.ok(ready(reload.messages,lab(reload),message.sent+10000))
+  sql.exec('DROP TRIGGER fail_reply')
+  const receipts = await Promise.all([page,reload].map(tab => submit(retryRequest(tab.messages.at(-1)))))
+  assert.deepEqual(receipts,[{id,duplicate:true},{id,duplicate:true}])
+  await Promise.all(work)
+  const delta = await snapshot(db,'lab',id)
+  assert.deepEqual(delta.messages.map(m=>m.event),['reply:'+id])
+  for (const tab of [page,reload]) {
+    const feed = applySnapshot({id:'lab',items:tab.messages,loaded:true,older:false},delta)
+    assert.equal(ready(feed.items,lab(delta),message.sent+20000),false)
+    assert.equal(feed.items.filter(m=>m.author==='you').length,1)
+  }
+  assert.equal(notifications,1)
 })

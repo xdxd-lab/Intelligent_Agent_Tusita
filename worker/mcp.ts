@@ -8,7 +8,7 @@ const schema = (properties:Record<string,unknown>, required=Object.keys(properti
 const room = {room_id:{type:'string', description:'房間 ID，例如 lobby。'}}
 const tools = [
   {
-    name:'list_rooms', description:'列出 BotSpace 私人房間與接力進度。',
+    name:'list_rooms', description:'列出 Tusita 私人房間與接力進度。',
     inputSchema:schema({}), annotations:{readOnlyHint:true}
   },
   {
@@ -29,7 +29,7 @@ const event = {
 }
 
 const capabilities = {tools:{}, events:{}}
-const serverInfo = {name:'botspace', version:metadata.version}
+const serverInfo = {name:'Tusita', version:metadata.version}
 const versions = ['2025-11-25','2025-06-18','2025-03-26']
 const json = (value:unknown) => Response.json(value, {headers:{'Cache-Control':'no-store'}})
 
@@ -101,7 +101,7 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
     throw new InputError('未知工具')
   } catch (error) {
     if (!(error instanceof InputError)) {
-      console.error('BotSpace MCP operation failed', method)
+      console.error('Tusita MCP operation failed', method)
       return fail(-32603,'服務暫時無法使用')
     }
     return method === 'tools/call' ? result(error.message, true) : fail(-32602,error.message)

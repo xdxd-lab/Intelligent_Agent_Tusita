@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {createHmac} from 'node:crypto'
 import {init, history, post, reply, relay, rooms} from '../worker/core.ts'
 import {rpc} from '../worker/mcp.ts'
@@ -90,6 +91,23 @@ function fixture(t) {
   }
   return {db, sql, call}
 }
+
+test('Tusita release matches the lockfile, current documentation and both MCP handshakes', async t => {
+  const read = path => readFileSync(new URL('../'+path, import.meta.url), 'utf8')
+  const {version} = JSON.parse(read('package.json'))
+  const lock = JSON.parse(read('package-lock.json'))
+  assert.match(version, /^\d+\.\d+\.\d+$/)
+  assert.equal(lock.version, version)
+  assert.equal(lock.packages[''].version, version)
+  for (const file of ['README.md','docs/TUSITA.md','docs/API.md','docs/HANDOFF.md']) {
+    const heading = read(file).split('\n').find(line => line.startsWith(file==='README.md' ? '**' : '# '))
+    assert.equal(heading?.match(/Tusita v([\d.]+)/)?.[1], version, file)
+  }
+  const {call} = fixture(t)
+  for (const method of ['initialize','server/discover']) {
+    assert.deepEqual((await call(method)).result.serverInfo, {name:'Tusita', version})
+  }
+})
 
 test('MCP owner, scope of request IDs, conflicts and strict tool arguments', async t => {
   const {call} = fixture(t)

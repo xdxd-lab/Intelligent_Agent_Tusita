@@ -1,4 +1,4 @@
-name: Verify BotSpace
+name: Verify Tusita
 
 on:
   pull_request:
