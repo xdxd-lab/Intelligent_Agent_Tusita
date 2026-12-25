@@ -31,10 +31,14 @@ await withLocalWorker(options, async base => {
   const event = name => once(ws,name,{signal:AbortSignal.timeout(5000)})
   try {
     await event('open')
-    async function poll(after) {
+    async function poll(after,roomsVersion) {
       const response = event('message')
-      ws.send(JSON.stringify({room, after}))
+      ws.send(JSON.stringify({room, after, roomsVersion}))
       return JSON.parse((await response)[0].data)
+    }
+    assert.equal((await poll(0,initial.roomsVersion)).rooms,undefined)
+    for (const invalid of ['a'.repeat(500), 42, {}, [initial.roomsVersion]]) {
+      assert.deepEqual((await poll(0,invalid)).rooms,initial.rooms)
     }
     const data = {room, key:'smoke', text:'驗證中文訊息 👋'}
     const receipts = await Promise.all(Array.from({length:4}, () => send('/api/send',data)))
@@ -45,6 +49,9 @@ await withLocalWorker(options, async base => {
     await send('/api/send',{...data,text:'changed'},409)
     assert.deepEqual((await poll(0)).messages, (await get(state)).messages)
     assert.deepEqual((await poll(id)).messages, [])
+    const changed=await poll(id,initial.roomsVersion)
+    assert.equal(changed.rooms.find(item=>item.id===room).latest,id)
+    assert.equal((await get(state+'&after='+id+'&roomsVersion='+changed.roomsVersion)).rooms,undefined)
 
     const config = {room, count:1, delay:500}
     const {run} = await send('/api/start',config)

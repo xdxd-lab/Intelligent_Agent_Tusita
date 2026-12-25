@@ -22,7 +22,7 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 | 路徑 | 輸入 | 成功回傳 |
 |---|---|---|
 | GET /api/ping | 無 | `now` 為伺服器 Unix 毫秒時間 |
-| GET /api/state | `room`、選填 `after` | 房間清單及所選房間訊息，詳見下節 |
+| GET /api/state | `room`、選填 `after` 和 `roomsVersion` | 房間清單及所選房間訊息，詳見下節 |
 | GET /api/history | `room`、選填 `before` | ID 小於 before 的最近 80 則，遞增排序。省略時從最新開始 |
 | POST /api/rooms | `label` 最多 24，去除頭尾空白 | `room` 為新 ID。上限 35 間，含 5 間預設房，ASCII 名稱不分大小寫 |
 | POST /api/send | `room`、`text` 最多 2,000、`key` 最多 80 | `id` 和 `duplicate` |
@@ -45,6 +45,8 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 
 連線至 `/api/live` 後，客戶端每次送一個查詢，例如 `{"room":"lab","after":8}`，等回應後再送下一個。伺服器不主動廣播。瀏覽器前景閒置約每 2.4 秒查詢一次，測試或剛發訊時約每 430 毫秒查詢一次。斷線可用 HTTP state 取得相同格式。
 
+- HTTP 與 WebSocket 回應都帶 `roomsVersion`。分頁保留清單及其版本，下次可在查詢帶回同名欄位。這是 64 個小寫十六進位字元的版本提示，與登入和身分驗證無關。清單完全相同且接力有效狀態未變時省略 `rooms`。仍會傳所選房間的訊息、時間與其他欄位。未帶版本、格式錯誤、過長或版本過期時照常回完整清單。WebSocket 整個查詢上限為 8192 個字元，版本以外的欄位仍限 256 個字元。
+- 分頁不可把省略清單的回應套用到其他版本。切房或版本失配時重新索取完整清單。改名、未讀進度、接力啟停或到期、有效訂閱數變更均會更新版本。
 - `rooms` 包含每個房間的 `id`、`label`、`latest`、`subs`、`run`、`steps`、`total`、`until_at`。只有 `until_at > now` 時工作才有效。
 - `room` 表示所選房間，`now` 為伺服器時間，`mcpConfigured` 表示已設定擁有者，無法判斷外部 Dot 是否已實際連線。
 - `messages` 是該房間中 `after < id <= latest` 的最近 80 則，依 ID 遞增。每則包含 `id`、`room`、`author`、`body`、`sent`、`event`。下一次 after 使用最後已接收的 ID，不用時間戳。不同房間共用自增 ID，數字跳號很正常。

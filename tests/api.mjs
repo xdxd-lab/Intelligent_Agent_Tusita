@@ -249,3 +249,62 @@ test('a failed background reply becomes retryable on the server clock and clears
   }
   assert.equal(notifications,1)
 })
+
+test('room list versions are optional, per client and independent from message deltas',async t=>{
+  const {request,db,sql}=fixture(t)
+  const read=async (version,after=0)=>(await request('/api/state?room=lobby&after='+after+
+    (version===undefined?'':'&roomsVersion='+encodeURIComponent(version)))).json()
+  await init(db)
+  const first=await read()
+  assert.match(first.roomsVersion,/^[a-f0-9]{64}$/)
+  const last=first.messages.at(-1).id
+  const idle=await read(first.roomsVersion,last)
+  assert.ok(!Object.hasOwn(idle,'rooms'))
+  assert.equal(idle.roomsVersion,first.roomsVersion)
+  assert.deepEqual(idle.messages,[])
+  assert.deepEqual((await read(first.roomsVersion)).messages,first.messages)
+  for(const bad of [undefined,'','x'.repeat(4096),'0'.repeat(64),first.roomsVersion+' ',{},null]){
+    assert.deepEqual((await read(bad,last)).rooms,first.rooms)
+  }
+  await post(db,'lab','you','other room','other-tab')
+  const second=await read(first.roomsVersion,last)
+  assert.notEqual(second.roomsVersion,first.roomsVersion)
+  assert.ok(second.rooms.find(r=>r.id==='lab').latest>last)
+  const tabs=await Promise.all([read(second.roomsVersion),read(first.roomsVersion)])
+  assert.equal(tabs[0].rooms,undefined)
+  assert.deepEqual(tabs[1].rooms,second.rooms)
+  sql.exec("UPDATE rooms SET label='新名稱' WHERE id='lab'")
+  const renamed=await read(second.roomsVersion)
+  assert.equal(renamed.rooms.find(r=>r.id==='lab').label,'新名稱')
+  const sent=await post(db,'lobby','you','new','local')
+  assert.deepEqual((await read(renamed.roomsVersion,last)).messages,[{...sent}])
+})
+
+test('subscription counts match the previous query and expire without writes',async t=>{
+  const {db,sql}=fixture(t)
+  await init(db)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const add=sql.prepare("INSERT INTO subscriptions VALUES(?,?,?,'https://example.invalid','mock',?)")
+  for(const [id,room,owner,expiry] of [['a','lab','x',1],['b','lab','x',10],['c','lab','y',10],['d','lobby','x',0]]){
+    add.run(id,room,owner,now+expiry)
+  }
+  for(const owner of ['x','y',undefined]){
+    const state=await snapshot(db,'lab',0,owner)
+    const count=sql.prepare('SELECT count(*) n FROM subscriptions WHERE room=? AND owner=? AND expiry>?')
+    for(const room of state.rooms)assert.equal(room.subs,count.get(room.id,owner??null,now).n)
+  }
+  const prior=await snapshot(db,'lab',0,'x')
+  now++
+  const update=await snapshot(db,'lab',0,'x',prior.roomsVersion)
+  assert.equal(update.rooms.find(r=>r.id==='lab').subs,1)
+  sql.prepare("UPDATE rooms SET run='active',steps=1,total=2,until_at=? WHERE id='lab'").run(now+5)
+  const running=await snapshot(db,'lab',0,'x',update.roomsVersion)
+  assert.equal(running.rooms.find(r=>r.id==='lab').steps,1)
+  now+=5
+  const expired=await snapshot(db,'lab',0,'x',running.roomsVersion)
+  assert.equal(expired.rooms.find(r=>r.id==='lab').until_at,now)
+  sql.exec("UPDATE rooms SET run='',until_at=0 WHERE id='lab'")
+  const stopped=await snapshot(db,'lab',0,'x',expired.roomsVersion)
+  assert.equal(stopped.rooms.find(r=>r.id==='lab').run,'')
+})

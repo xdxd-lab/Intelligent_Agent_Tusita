@@ -59,11 +59,11 @@ article .message{display:flex;flex-direction:column;align-items:flex-start;min-w
   display:flex;position:absolute;background:var(--input);border-radius:12px;
   box-shadow:0 0 0 1px var(--line),0 3px 12px var(--shadow);z-index:1;
   right:0;top:-5px;opacity:0;pointer-events:none;user-select:none;
-  transition:opacity .15s var(--ease),transform .15s var(--ease);transform:translateY(3px);
+  transition:opacity .15s var(--ease);
 }
 .mine .message-buttons{left:0;right:auto}
 .message-buttons .icon{width:32px;height:31px}
-.message-buttons:focus-within{opacity:1;pointer-events:auto;transform:none}
+.message-buttons:focus-within{opacity:1;pointer-events:auto}
 .jump,.earlier{
   display:flex;align-items:center;gap:6px;justify-content:center;white-space:nowrap;
   color:var(--text);font-size:.875rem;font-weight:600;background:var(--input);
@@ -148,7 +148,7 @@ article .message{display:flex;flex-direction:column;align-items:flex-start;min-w
 @media(hover:hover){
   .participants:hover .avatar:first-child{transform:translateX(-3px)}
   .participants:hover .avatar:last-child{transform:translateX(3px)}
-  .message:hover .message-buttons{opacity:1;pointer-events:auto;transform:none}
+  .message:hover .message-buttons{opacity:1;pointer-events:auto}
   .jump:hover,.earlier:hover,.emoji-grid button:hover,.quick button:hover{background:var(--tint)}
   .quick .milo:hover{background:var(--peach)}
   .quick .luna:hover{background:var(--orchid)}

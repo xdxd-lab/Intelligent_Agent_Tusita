@@ -37,10 +37,13 @@ export async function init(db:D1Database) {
 
 export async function rooms(db:D1Database, owner?:string) {
   return (await db.prepare(`
-    SELECT id,label,run,steps,total,until_at,
+    SELECT r.id,r.label,r.run,r.steps,r.total,r.until_at,
       coalesce((SELECT max(id) FROM messages WHERE room=r.id),0) latest,
-      (SELECT count(*) FROM subscriptions WHERE room=r.id AND owner=? AND expiry>?) subs
-    FROM rooms r ORDER BY created,id
+      coalesce(s.subs,0) subs
+    FROM rooms r LEFT JOIN (
+      SELECT room,count(*) subs FROM subscriptions WHERE owner=? AND expiry>? GROUP BY room
+    ) s ON s.room=r.id
+    ORDER BY r.created,r.id
   `).bind(owner ?? null, Date.now()).all<Room>()).results
 }
 
@@ -51,7 +54,14 @@ export async function history(db:D1Database, room:string, before=Number.MAX_SAFE
   return page.results.reverse()
 }
 
-export async function snapshot(db:D1Database, id:string, after:number, owner?:string) {
+// The version describes exactly what this caller sees, including elapsed relay deadlines.
+async function roomVersion(list:Room[], now:number) {
+  const data = JSON.stringify([list, list.map(r => r.until_at > now)])
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data))
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('')
+}
+
+export async function snapshot(db:D1Database, id:string, after:number, owner?:string, knownVersion?:unknown) {
   const list = await rooms(db, owner)
   const room = list.find(r => r.id === id)
   if (!room) throw new InputError('找不到房間', 404)
@@ -63,7 +73,10 @@ export async function snapshot(db:D1Database, id:string, after:number, owner?:st
   `).bind(id, after, room.latest, pageSize+1).all<Msg>()).results
   const truncated = messages.length > pageSize
   if (truncated) messages.pop()
-  return {rooms:list, room:id, now:Date.now(), messages:messages.reverse(), truncated, mcpConfigured:!!owner}
+  const now = Date.now()
+  const roomsVersion = await roomVersion(list, now)
+  const unchanged = typeof knownVersion === 'string' && knownVersion.length === 64 && knownVersion === roomsVersion
+  return {rooms:unchanged ? undefined : list, roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
 }
 
 export async function post(db:D1Database, room:string, author:string, body:string, event:string) {
