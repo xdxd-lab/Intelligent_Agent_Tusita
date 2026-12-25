@@ -31,6 +31,7 @@
 | worker/core.ts | 初始房間、測試 Bot、接力與去重 |
 | worker/mcp.ts | MCP 工具、事件訂閱、簽章與通知 |
 | drizzle/0000_rooms.sql | rooms、messages、subscriptions |
+| drizzle/0001_subscription_verification.sql | 訂閱版本、驗證代號與驗證期限 |
 | vite.config.ts | 本機 D1 綁定 DB 和 Worker 入口 |
 | probe/index.ts、auth.ts | 測試服務的 MCP 工具與 JWT 驗證 |
 | probe/events.ts | 事件訂閱、challenge、簽章與投遞 |
@@ -54,10 +55,10 @@ npm run build
 node tests/probe-smoke.mjs
 ```
 
-- `npm test` 包含 tests/botspace.mjs（記憶體 SQLite 與模擬 Webhook）、tests/presentation.mjs（前端資料邏輯）、tests/probe.mjs（測試服務）。
+- `npm test` 共 40 項，包含 tests/botspace.mjs（記憶體 SQLite 與模擬 Webhook，12 項）、tests/worker.mjs（workerd 與本機 D1，7 項）、tests/presentation.mjs（前端資料邏輯，9 項）、tests/probe.mjs（測試服務，12 項）。workerd 會開啟本機連接埠，Miniflare 的 `outboundService` 攔截所有 Worker 外送請求。
 - `probe-smoke.mjs` 使用本機 Wrangler 與暫存 D1，會開回環連接埠，不含在 `npm test` 內。
-- 本機資料庫只在第一次建立時執行 `npm run db:init`（須先 build），勿重建已有資料的資料庫。
-- 本次以 Node 24.22.3 通過 25 項測試、型別檢查、主站建置與測試服務冒煙測試。
+- 新建本機資料庫時先 build，再執行 `npm run db:init`。原本只套用 0000 的資料庫請在 build 後執行一次 `npm run db:upgrade:0001`，詳見 [本機 D1 升級流程](../README.md#升級已有的本機-d1)。勿重建已有資料的資料庫。
+- Node 24.22.3 通過 40 項測試、型別檢查、主站建置與測試服務冒煙測試。
 - 修改 UI 時另檢查 360px 手機、橫向鍵盤、桌面三欄、深淺色與中文輸入法。手動補測可將頁面停在舊訊息，在另個分頁傳送訊息，核對未讀與草稿後再跳到最新。
 
 ## 下一步

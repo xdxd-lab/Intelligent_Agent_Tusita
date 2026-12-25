@@ -19,6 +19,22 @@ npm run dev
 
 開啟 [本機聊天室](http://localhost:5173)，以終端機顯示的網址為準。第一次建立本機資料庫才要執行 db:init，必須先 build 產生 Wrangler 設定。下次啟動直接執行 npm run dev。若顯示 table already exists，請先檢查既有資料表，勿刪除資料庫。
 
+### 升級已有的本機 D1
+
+若先前只套用過 `0000_rooms.sql`，請先停止開發伺服器，在專案根目錄執行以下指令。升級會保留房間、訊息與訂閱。
+
+```sh
+npm run build
+npm run db:upgrade:0001
+npm run dev
+```
+
+`db:upgrade:0001` 只執行一次。新版 `db:init` 已包含這次遷移。若不確定進度，先建置，再執行以下指令檢查 `subscriptions`。若已有 `generation`、`pending_token`、`pending_until` 三欄，直接啟動即可。若只出現部分欄位，請先檢查遷移紀錄，勿重跑初始化或刪除資料庫。
+
+```sh
+npx --offline wrangler d1 execute DB --config dist/server/wrangler.json --local --persist-to .wrangler/state --command "PRAGMA table_info(subscriptions)"
+```
+
 在同一個專案目錄另開終端機，執行下列指令。
 
 ```sh

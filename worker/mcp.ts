@@ -21,18 +21,18 @@ async function deliver(s:Target,id:string,payload:unknown){
  const t=String(Math.floor(Date.now()/1000)),body=JSON.stringify(payload)
  const key=await crypto.subtle.importKey('raw',mask(s.secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
  const signature=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(id+'.'+t+'.'+body)))))
- return fetch(endpoint(s.url),{method:'POST',body,redirect:'error',signal:AbortSignal.timeout(4500),headers:{'Content-Type':'application/json','webhook-id':id,'webhook-timestamp':t,'webhook-signature':'v1,'+signature,'X-MCP-Subscription-Id':s.id}})
+ return fetch(endpoint(s.url),{method:'POST',body,redirect:'manual',signal:AbortSignal.timeout(4500),headers:{'Content-Type':'application/json','webhook-id':id,'webhook-timestamp':t,'webhook-signature':'v1,'+signature,'X-MCP-Subscription-Id':s.id}})
 }
 export async function notify(db:D1Database,m:Msg){
  if(m.author!=='you'||!/@dot\b/i.test(m.body))return
- const rows=await db.prepare('SELECT id,url,secret FROM subscriptions WHERE room=? AND expiry>? LIMIT 8').bind(m.room,Date.now()).all<Target>()
+ const rows=await db.prepare('SELECT id,url,secret,generation FROM subscriptions WHERE room=? AND expiry>? LIMIT 8').bind(m.room,Date.now()).all<Target & {generation:string}>()
  const id='evt_'+m.event
  await Promise.allSettled(rows.results.map(async s=>{
   for(let i=0;i<3;i++){
-   if(i){await sleep(500*2**i);if(!await db.prepare('SELECT 1 FROM subscriptions WHERE id=? AND expiry>?').bind(s.id,Date.now()).first())return}
+   if(i){await sleep(500*2**i);if(!await db.prepare('SELECT 1 FROM subscriptions WHERE id=? AND generation=? AND expiry>?').bind(s.id,s.generation,Date.now()).first())return}
    try{
     const r=await deliver(s,id,{eventId:id,name:event.name,timestamp:new Date(m.sent).toISOString(),data:{room_id:m.room,message_id:m.id,text:m.body},cursor:null})
-    if(r.status===410)await db.prepare('DELETE FROM subscriptions WHERE id=?').bind(s.id).run()
+    if(r.status===410)await db.prepare('DELETE FROM subscriptions WHERE id=? AND generation=?').bind(s.id,s.generation).run()
     if(r.ok||(r.status<500&&r.status!==429))return
    }catch{}
   }
@@ -61,10 +61,12 @@ export async function rpc(db:D1Database,req:Request,raw:any){
     if(p.name==='read_messages')return result(await history(db,r.id,a.before_id,40))
     if(p.name==='send_message'){
       const eventId='mcp:'+await hash(JSON.stringify([owner,r.id,clean(a.request_id,120)]))
-      const m=await post(db,r.id,'assistant',clean(a.text),eventId)
-      if(m)await reply(db,m)
+      const body=clean(a.text)
+      const m=await post(db,r.id,'assistant',body,eventId)
       const prior=m||await db.prepare('SELECT * FROM messages WHERE event=?').bind(eventId).first<Msg>()
-      if(!prior||prior.body!==clean(a.text))throw Error('request_id 已用於其他訊息')
+      if(!prior||prior.body!==body)throw Error('request_id 已用於其他訊息')
+      // A previous attempt may have persisted the message but not its unique reply:<id>.
+      await reply(db,prior)
       return result({id:prior.id,duplicate:!m})
     }
     throw Error('未知工具')
@@ -79,17 +81,44 @@ export async function rpc(db:D1Database,req:Request,raw:any){
     }
     endpoint(url)
     if(!/^whsec_[a-zA-Z0-9+/]+=*$/.test(secret)||mask(secret).length<24||mask(secret).length>64)throw Error('簽章金鑰錯誤')
-    if(r.subs>=8&&!await db.prepare('SELECT id FROM subscriptions WHERE id=?').bind(sid).first())throw Error('訂閱已滿')
-    const challenge=crypto.randomUUID()
-    try{
-      const resp=await deliver({url,secret,id:sid},'verify_'+crypto.randomUUID(),{type:'verification',challenge})
-      const echo=(await resp.json() as any).challenge
-      if(!resp.ok||typeof echo!=='string'||echo.length!==challenge.length||[...challenge].reduce((sum,c,i)=>sum|(c.charCodeAt(0)^echo.charCodeAt(i)),0))throw Error()
-    }catch{return fail(-32015,'CallbackEndpointError',{reason:'challenge_failed'})}
     const ttl=p.ttlMs??86400000
     if(!Number.isSafeInteger(ttl)||ttl<1)throw Error('期限錯誤')
-    const expiry=Date.now()+Math.min(ttl,86400000)
-    await db.batch([db.prepare('DELETE FROM subscriptions WHERE expiry<=?').bind(Date.now()),db.prepare('INSERT OR REPLACE INTO subscriptions(id,room,owner,url,secret,expiry) VALUES(?,?,?,?,?,?)').bind(sid,r.id,owner,url,secret,expiry)])
+    const now=Date.now()
+    if(r.subs>=8&&!await db.prepare('SELECT id FROM subscriptions WHERE id=? AND expiry>?').bind(sid,now).first())throw Error('訂閱已滿')
+    // Reserve before sending the challenge. Renewals keep the verified target live.
+    // A cancelled or superseded attempt must never insert after the network wait.
+    const token=crypto.randomUUID(),challenge=crypto.randomUUID()
+    // Keep other requests' reservations during cleanup, but bound abandoned ones.
+    await db.batch([
+      db.prepare('DELETE FROM subscriptions WHERE expiry<=? AND pending_until<=?').bind(now,now),
+      db.prepare(`INSERT INTO subscriptions(id,room,owner,url,secret,expiry,pending_token,pending_until)
+                  VALUES(?,?,?,'','',0,?,?)
+                  ON CONFLICT(id) DO UPDATE SET pending_token=excluded.pending_token,pending_until=excluded.pending_until`)
+        .bind(sid,r.id,owner,token,now+30000)
+    ])
+    const release=()=>db.batch([
+      db.prepare('DELETE FROM subscriptions WHERE id=? AND pending_token=? AND expiry=0').bind(sid,token),
+      db.prepare('UPDATE subscriptions SET pending_token=NULL,pending_until=0 WHERE id=? AND pending_token=?').bind(sid,token)
+    ])
+    try{
+      const resp=await deliver({url,secret,id:sid},'verify_'+crypto.randomUUID(),{type:'verification',challenge})
+      if(!resp.ok)throw Error()
+      const echo=(await resp.json() as any).challenge
+      if(typeof echo!=='string'||echo.length!==challenge.length||[...challenge].reduce((sum,c,i)=>sum|(c.charCodeAt(0)^echo.charCodeAt(i)),0))throw Error()
+    }catch{
+      await release()
+      return fail(-32015,'CallbackEndpointError',{reason:'challenge_failed'})
+    }
+    const verified=Date.now(),expiry=verified+Math.min(ttl,86400000)
+    const saved=await db.prepare(`UPDATE subscriptions SET url=?,secret=?,expiry=?,
+      generation=pending_token,pending_token=NULL,pending_until=0
+      WHERE id=? AND pending_token=? AND pending_until>?
+      AND (expiry>? OR (SELECT count(*) FROM subscriptions WHERE room=? AND expiry>?)<8)`)
+      .bind(url,secret,expiry,sid,token,verified,verified,r.id,verified).run()
+    if(!saved.meta.changes){
+      await release()
+      return fail(-32000,'訂閱已變更或已滿，請重新確認')
+    }
     return ok({id:sid,refreshBefore:new Date(expiry).toISOString(),cursor:null,truncated:false})
   }
   return fail(-32601,'Method not found')

@@ -1,6 +1,6 @@
 # BotSpace v0.2
 
-繁體中文、單一擁有者的私人通訊測試站。維持 Sites 私人權限。所有房間共用同一位擁有者，請勿直接公開或交給多人使用。擴充多人使用前應增加成員身分、逐房授權與訂閱撤銷。資料表由 drizzle/0000_rooms.sql 建立。前端 React，後端 Cloudflare Worker + D1，無模型密鑰。
+繁體中文、單一擁有者的私人通訊測試站。維持 Sites 私人權限。所有房間共用同一位擁有者，請勿直接公開或交給多人使用。擴充多人使用前應增加成員身分、逐房授權與訂閱撤銷。主站資料庫依序套用 drizzle/0000_rooms.sql 與 drizzle/0001_subscription_verification.sql，既有資料庫請看[升級流程](../README.md#升級已有的本機-d1)。前端 React，後端 Cloudflare Worker + D1，無模型密鑰。
 
 ## 介面
 
@@ -23,3 +23,7 @@
 私人站點代管身分驗證。POST /mcp 提供 list_rooms、read_messages、send_message。發言帶 room_id、text、request_id。發訊重試沿用 request_id。先在 ChatGPT 外掛程式確認 BotSpace 已連接。請助理列出房間，再讀取 lobby。測試寫入時可請助理傳送 @Milo ping 並讀回結果。
 
 dot.mentioned 是實驗性事件，篩選參數 room_id。只有網頁中使用者發言含 @Dot 才觸發，外掛發言不觸發。只有經簽章挑戰的 HTTPS Webhook 可接收，限定 chatgpt.com、api.openai.com 及 chat.openai.com。回呼網域或平台功能不符時，請手動呼叫讀取工具。單次訂閱最長 24 小時，可續訂。無離線事件重播。未測試原生 Dot 端到端事件，未配置任何排程。
+
+- MCP 發言已存檔但規則 Bot 回覆失敗時，用原房間、原文和相同的 `request_id` 重試會補上回覆，最多一則。同鍵改文會被拒絕。
+- 訂閱或續訂驗證期間若退訂，舊驗證結果會失效。要重新訂閱須另送新請求。續訂驗證失敗時，原訂閱會保留至原期限。
+- 驗證和通知收到 HTTP 3xx 都視為失敗，不跟隨轉址，也不重試。
