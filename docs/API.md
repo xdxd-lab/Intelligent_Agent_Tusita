@@ -1,4 +1,4 @@
-# BotSpace v0.3.0 通訊契約
+# Tusita v0.2.0 通訊契約
 
 適用於主站。獨立測試 Worker 使用[另一份契約](../probe/README.md)。以下範例使用虛構資料。
 

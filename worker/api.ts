@@ -129,7 +129,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     return json(await history(db, id, before))
   } catch (error) {
     if (error instanceof InputError) return json({error:error.message}, error.status)
-    console.error('BotSpace request failed', path)
+    console.error('Tusita request failed', path)
     return json({error:'服務暫時無法使用，請稍後重試。'}, 503)
   }
 }

@@ -240,7 +240,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
             <div className="welcome">
               <button onClick={members} className="intro">
                 <Scene/>
-                <b>BotSpace</b><span>認識 Milo 和 Luna <ChevronDown size={15}/></span>
+                <b>Tusita</b><span>認識 Milo 和 Luna <ChevronDown size={15}/></span>
               </button>
               <IconButton label="關閉介紹" onClick={()=>{persist('welcome','hidden');setWelcome(false)}}><X size={16}/></IconButton>
             </div>}

@@ -182,7 +182,7 @@ export default function Page(){
     message:selectedMsg&&<MessageInfo message={selectedMsg} notify={notify} quote={quote}/>
   }
   const panelClosed=hidden||narrow
-  const label=selected?.label||'BotSpace'
+  const label=selected?.label||'Tusita'
   return <div className={'app'+(slim?' slim-nav':'')+(hidden?' hide-panel':'')}>
     <button className="skip" onClick={()=>document.getElementById('message-field')?.focus()}>跳至訊息輸入框</button>
     <aside className="desktop-nav" aria-label="空間導覽"><Sidebar {...sidebarProps} toggle={toggleNav} slim={slim}/></aside>

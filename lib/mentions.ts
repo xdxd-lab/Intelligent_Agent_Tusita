@@ -1,5 +1,5 @@
 // Match commands only in ordinary text. Keep the original message for display and export.
-// BotSpace quotes are one line. Also ignore Markdown quote lines, code and email addresses.
+// Tusita quotes are one line. Also ignore Markdown quote lines, code and email addresses.
 export function commandText(body:string) {
   let fence = ''
   const lines = body.split(/\r?\n/).map(line => {

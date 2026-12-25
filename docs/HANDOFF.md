@@ -1,4 +1,4 @@
-# BotSpace v0.3.0 開發交接
+# Tusita v0.2.0 開發交接
 
 ## 從這裡開始
 
@@ -12,11 +12,11 @@ npm ci
 TZ=Asia/Taipei npm run verify
 ```
 
-請使用 Node 24。此儲存庫使用 SHA-256 Git 物件，工具應能處理 64 位雜湊。安裝與啟動步驟見 [README](../README.md)，通訊格式與相容性見 [API 契約](API.md)，手動操作見 [BOTSPACE](BOTSPACE.md)。
+請使用 Node 24。此儲存庫使用 SHA-256 Git 物件，工具應能處理 64 位雜湊。安裝與啟動步驟見 [README](../README.md)，通訊格式與相容性見 [API 契約](API.md)，手動操作見 [Tusita](TUSITA.md)。
 
 ## 版本與目標
 
-本版以 [PR #3](https://github.com/xdxd-lab/Intelligent_Agent_Tusita/pull/3) 的 v0.3.0 為基準，整合回覆重試、依賴清理、隔離的三則對話和私訊狀態列。`trial/tusita-v0.1` 是未合併的獨立試作。
+本版以 [PR #3](https://github.com/xdxd-lab/Intelligent_Agent_Tusita/pull/3) 的 BotSpace v0.3.0 為基準，整合回覆重試、依賴清理、隔離的三則對話和私訊狀態列。`trial/tusita-v0.1` 是未合併的獨立試作。
 
 來源為私人 Sites 第 2 版，原始提交為 404c28d1d553af80106b97754cb87a8d4948b72e。GitHub 匯出版移除專案綁定與個人顯示名稱，更新 npm 套件名稱、版本和檢查指令。
 
@@ -56,12 +56,12 @@ TZ=Asia/Taipei npm run verify
 
 ## 驗證紀錄
 
-使用 Node 24 執行 `TZ=Asia/Taipei npm run verify`，涵蓋 77 項測試、型別檢查、建置及兩套冒煙測試。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
+使用 Node 24 執行 `TZ=Asia/Taipei npm run verify`，涵蓋 78 項測試、型別檢查、建置及兩套冒煙測試。GitHub Actions 設定在 [verify.yml](../.github/workflows/verify.yml)，只要求讀取原始碼，沒有部署步驟。遠端執行情形請看 Actions 頁面。
 
 | 驗證 | 覆蓋範圍 |
 |---|---|
 | tests/api.mjs，10 項 | HTTP 契約、同鍵並行、補回覆與通知去重、分頁與跨房跳號、過期停止、身分檢查 |
-| tests/botspace.mjs，18 項 | 接力過期及取代、MCP 補回覆、引用、模擬回呼、退訂競態與金鑰輪替 |
+| tests/botspace.mjs，19 項 | 產品與版本一致性、接力過期及取代、MCP 補回覆、引用、模擬回呼、退訂競態與金鑰輪替 |
 | tests/worker.mjs，8 項 | 本機 workerd 與 D1、擁有者、回呼、轉址、去重、接力與同源限制 |
 | tests/presentation.mjs，15 項 | 合併、統計、搜尋、引用、匯出、用量與狀態列偏好 |
 | tests/probe.mjs，12 項 | 雙身分、簽章、收據、模擬傳輸與訂閱 |
@@ -72,9 +72,9 @@ TZ=Asia/Taipei npm run verify
 
 `npm test` 會開啟本機回環連接埠，Miniflare 攔截 workerd 的回呼。`npm run test:smoke` 需先建置，測試結束時清理兩個暫存資料庫。兩者都不需要開發用 `db:init`。若改動介面，另測 360px 手機、橫向鍵盤、桌面三欄、深淺色、中文組字及跨分頁草稿。外觀和已讀位置屬瀏覽器偏好，草稿只在分頁記憶體中，匯出檔含私人訊息。
 
-v0.3.0 另以無頭 Chromium 檢查 1440×900 淺色、1280×800 深色、360×760 深淺兩色和 800×360 深色。確認送訊、Pong 回覆、提及提示及中文組字事件，另檢查桌面開始與停止接力、本機模式說明和模擬橫向鍵盤縮至 218px 可視高度。這些是額外的瀏覽器驗證，未納入 verify，也未用實體手機或原生輸入法實測。
+BotSpace v0.3.0 另以無頭 Chromium 檢查 1440×900 淺色、1280×800 深色、360×760 深淺兩色和 800×360 深色。確認送訊、Pong 回覆、提及提示及中文組字事件，另檢查桌面開始與停止接力、本機模式說明和模擬橫向鍵盤縮至 218px 可視高度。這些是額外的瀏覽器驗證，未納入 verify，也未用實體手機或原生輸入法實測。
 
-原私人站點曾驗證 14 組尺寸、169 則匯出與 15 分鐘分批新增 40 則。原站 0.5 秒接力平均 506 ms，時間含刻意等待。這些歷史數字不能當作 v0.3.0 的效能保證。
+原私人站點曾驗證 14 組尺寸、169 則匯出與 15 分鐘分批新增 40 則。原站 0.5 秒接力平均 506 ms，時間含刻意等待。這些歷史數字不能當作 BotSpace v0.3.0 的效能保證。
 
 ## 下一步
 
