@@ -1,0 +1,82 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {roomDB} from './room-db.mjs'
+import {handleApi} from '../worker/api.ts'
+import {init} from '../worker/core.ts'
+
+const origin='https://tusita.test'
+const setupCode=crypto.randomUUID()
+const password=crypto.randomUUID()
+function fixture(t){
+  const {db,sql}=roomDB(t)
+  const env={DB:db,TUSITA_ADMIN_LOGIN:'1',TUSITA_SETUP_CODE:setupCode}
+  const call=(path,data,cookie='',source=origin)=>handleApi(new Request(origin+path,{
+    method:data?'POST':'GET',headers:{'content-type':'application/json',cookie,...(source?{origin:source}:{})},
+    body:data?JSON.stringify(data):undefined
+  }),env,{waitUntil(){}})
+  const migrate=()=>sql.exec(readFileSync(new URL('../drizzle/0001_seats.sql',import.meta.url),'utf8'))
+  return {call,env,db,sql,migrate}
+}
+
+test('new mode requires a session even with a forged legacy identity or missing setup configuration',async t=>{
+  const {call,env}=fixture(t)
+  delete env.TUSITA_SETUP_CODE
+  assert.equal((await call('/api/state')).status,401)
+  assert.equal((await call('/api/admin/setup',{setupCode,password})).status,403)
+  env.BOTSPACE_OWNER_ID='legacy'
+  const response=await handleApi(new Request(origin+'/api/state',{headers:{'oai-authenticated-user-id':'legacy'}}),env,{})
+  assert.equal(response.status,401)
+})
+test('migration preserves the old rooms, messages and subscriptions and prepares four disabled seats',async t=>{
+  const {db,sql,migrate}=fixture(t)
+  await init(db)
+  sql.exec("INSERT INTO subscriptions VALUES('id','lab','x','https://example.invalid','mock',10)")
+  const dump=()=>['rooms','messages','subscriptions'].map(table=>sql.prepare('SELECT * FROM '+table).all())
+  const before=dump()
+  migrate()
+  assert.deepEqual(dump(),before)
+  assert.deepEqual(sql.prepare('SELECT name FROM seats WHERE enabled=0 ORDER BY id').all().map(x=>x.name),['Dot 1','Dot 2','Dot 3','Dot 4'])
+  for(const table of ['oauth_codes','oauth_clients','oauth_tokens','admin_sessions']){
+    assert.equal(sql.prepare('SELECT count(*) n FROM '+table).get().n,0)
+  }
+})
+test('single-use bootstrap, exact Origin, salted login and session invalidation',async t=>{
+  const {call,env,sql,migrate}=fixture(t)
+  migrate()
+  for(const source of ['',origin+'.invalid','null']){
+    assert.equal((await call('/api/admin/setup',{setupCode,password},'',source)).status,403)
+  }
+  assert.equal((await call('/api/admin/setup',{setupCode:'incorrect',password})).status,403)
+  const setup=()=>call('/api/admin/setup',{setupCode,password})
+  const responses=await Promise.all([setup(),setup()])
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409])
+  assert.equal((await setup()).status,409)
+  delete env.TUSITA_SETUP_CODE
+  const bad=await call('/api/admin/login',{password:'incorrect'})
+  assert.equal(bad.status,401)
+  assert.ok(!(await bad.text()).includes('incorrect'))
+  const login=await call('/api/admin/login',{password})
+  assert.equal(login.status,200)
+  const header=login.headers.get('set-cookie')
+  for(const property of ['HttpOnly','SameSite=Lax','Secure','Path=/'])assert.ok(header.includes(property))
+  const cookie=header.split(';')[0]
+  assert.ok(!(await login.text()).includes(cookie.split('=')[1]))
+  const saved=JSON.stringify(['administrator','admin_sessions'].map(table=>sql.prepare('SELECT * FROM '+table).all()))
+  assert.ok(![password,setupCode,cookie.split('=')[1]].some(value=>saved.includes(value)))
+  assert.equal((await call('/api/state',undefined,cookie)).status,200)
+  assert.equal((await call('/api/send',{room:'lab',text:'x',key:'y'},cookie,'')).status,403)
+  assert.equal((await call('/api/admin/logout',{},cookie)).status,200)
+  assert.equal((await call('/api/state',undefined,cookie)).status,401)
+  const again=await call('/api/admin/login',{password})
+  sql.exec('UPDATE admin_sessions SET expires=0')
+  assert.equal((await call('/api/state',undefined,again.headers.get('set-cookie').split(';')[0])).status,401)
+})
+test('failed sign-in attempts are bounded even in parallel',async t=>{
+  const {call,migrate}=fixture(t)
+  migrate()
+  await call('/api/admin/setup',{setupCode,password})
+  const failures=await Promise.all(Array.from({length:9},()=>call('/api/admin/login',{password:'incorrect'})))
+  assert.ok(failures.some(r=>r.status===429))
+  assert.equal((await call('/api/admin/login',{password})).status,429)
+})

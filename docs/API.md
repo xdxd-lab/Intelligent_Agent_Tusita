@@ -41,6 +41,15 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 
 錯誤本文為帶有 `error` 的 JSON。400 表示輸入有誤，403 表示來源或身分不符，404 表示路徑或指定操作的房間不存在，405 表示方法不符，409 表示狀態衝突，413 表示請求過大，415 表示格式不支援，426 表示需要 WebSocket 升級，503 表示服務暫時失敗。歷史查詢找不到房間時回空陣列。
 
+## 管理者登入
+
+僅在明確設定 `TUSITA_ADMIN_LOGIN=1` 時啟用。先在既有資料庫套用一次 `drizzle/0001_seats.sql`，保留原資料。將隨機初始設定碼放在環境機密 `TUSITA_SETUP_CODE`，完成設定後移除。請只在 HTTPS 或本機回環環境使用。所有管理者寫入均為同源 POST，需提供完全相符的 Origin，JSON 本文不超過 4 KiB。
+
+- `/api/admin/setup` 接收 setupCode 和 password（12 到 256 個字元），只可設定一次。成功後仍需登入。
+- `/api/admin/login` 接收 password，回傳有效 12 小時的 HttpOnly、SameSite=Lax 工作階段 Cookie，HTTPS 加上 Secure。登入與初始設定各限每分鐘六次，登入成功清除登入計數。
+- `/api/admin/logout` 立即刪除目前工作階段。WebSocket 每次查詢重新確認工作階段。
+- 新模式不使用舊擁有者標頭。未啟用時，本機限制、既有身分代理及 MCP 規則照舊。
+
 ## WebSocket 與同步
 
 連線至 `/api/live` 後，客戶端每次送一個查詢，例如 `{"room":"lab","after":8}`，等回應後再送下一個。伺服器不主動廣播。瀏覽器前景閒置約每 2.4 秒查詢一次，測試或剛發訊時約每 430 毫秒查詢一次。斷線可用 HTTP state 取得相同格式。
