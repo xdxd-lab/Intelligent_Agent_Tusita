@@ -28,7 +28,7 @@ const vars = [
 await withLocalWorker({
   config:'probe/wrangler.jsonc',
   database:'tusita-probe-local',
-  files:['probe/schema.sql','probe/events.sql'],
+  files:['probe/schema.sql','probe/events.sql','probe/dialogue.sql'],
   vars,
   ready:async base => (await fetch(base+'/mcp',{
     method:'POST', redirect:'error', headers:{'content-type':'application/json'},
@@ -52,7 +52,13 @@ await withLocalWorker({
   assert.equal(bad.status, 401, 'wrong issuer must be rejected')
   const events = await makeCall('A', 'events/list', {})
   assert.equal(events.status, 200, 'authenticated events/list must be accepted')
-  assert.ok((await events.json()).result.events.length > 0)
+  const catalog = (await events.json()).result.events
+  assert.ok(catalog.some(item => item.name === 'probe.test'))
+  assert.ok(catalog.some(item => item.name === 'dialogue.message'))
+  const dialogue = await makeCall('A', 'tools/call', {
+    name:'start_dialogue', arguments:{body:'本機測試',request_id:'offline'},
+  })
+  assert.equal(dialogue.status, 503, 'no transport must disable dialogue writes')
 
   const write = await makeCall('A', 'tools/call', writeArgs('TEST-1234ABCD', 'smoke-write'))
   assert.equal(write.status, 200, 'valid JWT write must be accepted')
@@ -66,5 +72,5 @@ await withLocalWorker({
   assert.deepEqual(JSON.parse(readJson.result.content[0].text), {
     actor:'B', messages:[{id:saved.id, actor:'A', code:'TEST-1234ABCD'}],
   })
-  console.log('probe smoke passed: local D1 schema, JWT rejection, authenticated write and cross-identity read')
+  console.log('probe smoke passed: local D1 schema, JWT rejection, dialogue transport guard, authenticated write and cross-identity read')
 })

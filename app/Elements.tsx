@@ -32,7 +32,11 @@ export function Dialog({title,icon:Icon=Focus,close,children,kind='',notice}:{
     initial?.focus({preventScroll:true})
     return ()=>{
       dialog.close()
-      if(returnTo instanceof HTMLElement&&returnTo.isConnected)returnTo.focus({preventScroll:true})
+      if(returnTo instanceof HTMLElement){
+        // A setting can move its launcher between the status line and the composer.
+        const launcher=returnTo.isConnected?returnTo:document.getElementById(returnTo.id)
+        launcher?.focus({preventScroll:true})
+      }
     }
   },[])
   return <dialog ref={ref} aria-label={title} className={'dialog '+kind}

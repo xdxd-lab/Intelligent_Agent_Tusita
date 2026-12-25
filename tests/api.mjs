@@ -5,12 +5,12 @@ import {history, init, post, snapshot} from '../worker/core.ts'
 import {applySnapshot, prependHistory} from '../app/model.ts'
 import {roomDB} from './room-db.mjs'
 
-function fixture(t) {
+function fixture(t, owner) {
   const {db, sql} = roomDB(t)
   const work = []
   const ctx = {waitUntil:promise => work.push(promise)}
   const request = (path, options={}) =>
-    handleApi(new Request('http://127.0.0.1'+path, options), {DB:db}, ctx)
+    handleApi(new Request('http://127.0.0.1'+path, options), {DB:db, BOTSPACE_OWNER_ID:owner}, ctx)
   const send = (path, data, headers={}) => request(path, {
     method:'POST', headers:{'content-type':'application/json', ...headers}, body:JSON.stringify(data)
   })
@@ -32,6 +32,40 @@ test('concurrent retries return the original HTTP receipt and schedule exactly o
   assert.equal(work.length, 2)
   await Promise.all(work)
   assert.deepEqual((await history(db, 'lab')).map(m => m.author), ['luna','you','luna'])
+})
+
+test('HTTP retries repair a failed reply once without repeating a mention notification', async t => {
+  const {db, sql, send, work} = fixture(t, 'demo')
+  await init(db)
+  const notifications = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    notifications.push(JSON.parse(options.body))
+    return new Response(null, {status:204})
+  })
+  sql.prepare("INSERT INTO subscriptions VALUES('test','lab','demo','https://chatgpt.com/fixture',?,?)")
+    .run('whsec_'+Buffer.alloc(32,1).toString('base64'), Date.now()+60000)
+  const attempt = (text='@Dot @Milo hello') =>
+    send('/api/send', {room:'lab',key:'repair',text}, {'oai-authenticated-user-id':'demo'})
+  sql.exec(`CREATE TEMP TRIGGER fail_reply BEFORE INSERT ON messages
+    WHEN NEW.event LIKE 'reply:%' BEGIN SELECT RAISE(ABORT,'reply failed'); END`)
+  const first = await (await attempt()).json()
+  assert.equal(first.duplicate, false)
+  const jobs = await Promise.allSettled(work.splice(0))
+  assert.deepEqual(jobs.map(job => job.status), ['fulfilled','rejected'])
+  assert.match(jobs[1].reason.message, /reply failed/)
+  sql.exec('DROP TRIGGER fail_reply')
+  const replies = () => sql.prepare('SELECT author FROM messages WHERE event=?').all('reply:'+first.id)
+  assert.equal((await attempt('different')).status, 409)
+  assert.equal(replies().length, 0)
+  assert.equal(work.length, 0)
+  const retry = async () => assert.deepEqual(await (await attempt()).json(), {id:first.id,duplicate:true})
+  await Promise.all([retry(), retry()])
+  await Promise.all(work.splice(0))
+  assert.deepEqual(replies().map(m => m.author), ['milo'])
+  await retry()
+  assert.equal(work.length, 0)
+  assert.equal(replies().length, 1)
+  assert.deepEqual(notifications.map(n => n.data.message_id), [first.id])
 })
 
 test('HTTP state returns deltas, pins the upper bound and handles sparse IDs at the 80/81 boundary', async t => {

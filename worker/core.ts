@@ -73,18 +73,21 @@ export async function post(db:D1Database, room:string, author:string, body:strin
   `).bind(room, author, clean(body), Date.now(), event).first<Msg>()
 }
 
-// The unique event constraint arbitrates concurrent writers. An identical retry returns
-// the original receipt without scheduling another notification or another bot reply.
+const replyEvent = (id:number) => 'reply:'+id
+
+// Only a new message may trigger a notification. A retry can repair a failed reply.
+// Concurrent repairs are safe because post() enforces the same unique reply event.
 export async function sendOnce(db:D1Database, room:string, author:'you'|'assistant', text:unknown, event:string) {
   const body = clean(text)
   const inserted = await post(db, room, author, body, event)
-  if (inserted) return {message:inserted, duplicate:false}
+  if (inserted) return {message:inserted, duplicate:false, needsReply:true}
   const prior = await db.prepare('SELECT * FROM messages WHERE event=?').bind(event).first<Msg>()
   if (!prior) throw Error('Missing message after event conflict')
   if (prior.room !== room || prior.author !== author || prior.body !== body) {
     throw new InputError('識別碼已用於其他訊息', 409)
   }
-  return {message:prior, duplicate:true}
+  const replied = await db.prepare('SELECT 1 FROM messages WHERE event=?').bind(replyEvent(prior.id)).first()
+  return {message:prior, duplicate:true, needsReply:!replied}
 }
 
 export async function reply(db:D1Database, m:Msg) {
@@ -105,7 +108,7 @@ export async function reply(db:D1Database, m:Msg) {
     const excerpt = Array.from(text).slice(0,180).join('')
     body = '收到！回傳內容「'+excerpt+(text === excerpt ? '' : '…')+'」'
   }
-  await post(db, m.room, author, body, 'reply:'+m.id)
+  await post(db, m.room, author, body, replyEvent(m.id))
 }
 
 // Each turn consumes the preceding persisted message, never an unlimited chatbot loop.

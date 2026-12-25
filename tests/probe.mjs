@@ -5,6 +5,7 @@ import {test} from 'node:test'
 import {webcrypto} from 'node:crypto'
 import worker,{createProbe} from '../probe/index.ts'
 import {deliverProbe} from '../probe/events.ts'
+import './dialogue.mjs'
 
 const encoder=new TextEncoder()
 const b64url=value=>Buffer.from(value).toString('base64url')

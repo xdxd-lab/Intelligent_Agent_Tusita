@@ -62,11 +62,9 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
     throw new InputError('找不到房間', 404)
   }
   if (path === '/api/send') {
-    const {message, duplicate} = await sendOnce(db, id, 'you', data.text, 'user:'+clean(data.key, 80))
-    if (!duplicate) {
-      ctx.waitUntil(notify(db, message, owner))
-      ctx.waitUntil(reply(db, message))
-    }
+    const {message, duplicate, needsReply} = await sendOnce(db, id, 'you', data.text, 'user:'+clean(data.key, 80))
+    if (!duplicate) ctx.waitUntil(notify(db, message, owner))
+    if (needsReply) ctx.waitUntil(reply(db, message))
     return json({id:message.id, duplicate})
   }
   if (direct(id)) throw new InputError('私訊房間不支援接力')

@@ -5,6 +5,7 @@ import { Moon, Sun, Monitor, Check, Plus, Search, X, Plug, Copy, ChevronRight, L
   Text, LoaderCircle, Download, MessageCircle, CircleCheck, Hash, PencilLine, Keyboard } from 'lucide-react'
 import { Orbit } from './Art'
 import { Avatar, RoomIcon, IconButton, Segments } from './Elements'
+import { BotUsage, usageLabel } from './StatusLine'
 import { bots,api,historyPage,copyText,toTranscript,defaults,isOnline,names,roomError,type Room,type Prefs,type Modal,type Notifier } from './model'
 import type { Space } from './useSpace'
 
@@ -20,9 +21,12 @@ export function Sidebar({space,id,select,open,toggle,drafts,drawer=false,slim=fa
     const draft=r.id!==id&&drafts.includes(r.id)
     const label=r.label+(active?'，接力中':'')+(unread?'，有未讀訊息':'')+(draft?'，有草稿':'')
     return <button key={r.id} className={'nav-room '+(bot?'nav-bot ':'')+(r.id===id?'active':'')}
-      title={label} aria-current={r.id===id?'page':undefined} aria-label={label} onClick={()=>select(r.id)}>
+      title={label} aria-current={r.id===id?'page':undefined} aria-label={bot&&!slim?label+'，'+usageLabel(r.id):label} onClick={()=>select(r.id)}>
         {bot?<Avatar id={r.id} status={isOnline(space.transport)} size={39}/>:<RoomIcon id={r.id}/>}
-        <span className="row-text"><b>{r.label}</b>{bot&&<small>{r.id==='milo'?'訊息發送':'回覆核對'} · 測試 Bot</small>}</span>
+        <span className="row-text">
+          {bot&&!slim?<span className="bot-name"><b>{r.label}</b><BotUsage id={r.id}/></span>:<b>{r.label}</b>}
+          {bot&&<small>{r.id==='milo'?'訊息發送':'回覆核對'} · 測試 Bot</small>}
+        </span>
         {draft&&<span className="draft-flag"><PencilLine size={14}/><span>草稿</span></span>}
         {active?<Radio className="active-wave" aria-label="接力中" size={17}/>:unread?<i className="unread"/>:null}
       </button>
@@ -232,10 +236,11 @@ export function Members({space,select,open}:{space:Space;select:(id:string)=>voi
     <div className="members">
       {bots.map(id=><button key={id} onClick={()=>select(id)}>
         <Avatar id={id} status={isOnline(space.transport)}/>
-        <span><b>{names[id]}{id===who&&' · 目前私訊'}</b><small>{id==='milo'?'回傳文字、發出接力碼':'計算文字長度、核對接力碼'}</small></span>
+        <span><span className="bot-name"><b>{space.rooms.find(r=>r.id===id)?.label||names[id]}</b><BotUsage id={id}/></span>
+          <small>{id===who&&'目前私訊 · '}{id==='milo'?'回傳文字、發出接力碼':'計算文字長度、核對接力碼'}</small></span>
         <MessageCircle size={18}/>
       </button>)}
-      <button onClick={()=>open('mcp')}><Avatar id="dot"/><span><b>Dot</b><small>{space.selected?.subs?'查看目前的訂閱':'查看外掛與訂閱方式'}</small></span><ChevronRight size={18}/></button>
+      <button onClick={()=>open('mcp')}><Avatar id="dot"/><span><span className="bot-name"><b>Dot</b><BotUsage id="dot"/></span><small>{space.selected?.subs?'查看目前的訂閱':'查看外掛與訂閱方式'}</small></span><ChevronRight size={18}/></button>
     </div>
     <p className="fine-print">輸入 ping 確認連線，或輸入「時間」取得台北時間。在群組裡，記得先加上 @Milo 或 @Luna。</p>
   </>

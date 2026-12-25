@@ -94,8 +94,8 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
     if (params.name === 'send_message') {
       only(args, 'room_id', 'text', 'request_id')
       const eventId = 'mcp:'+await hash(JSON.stringify([owner, room, clean(args.request_id,120)]))
-      const {message, duplicate} = await sendOnce(db, room, 'assistant', args.text, eventId)
-      if (!duplicate) await reply(db, message)
+      const {message, duplicate, needsReply} = await sendOnce(db, room, 'assistant', args.text, eventId)
+      if (needsReply) await reply(db, message)
       return result({id:message.id, duplicate})
     }
     throw new InputError('未知工具')

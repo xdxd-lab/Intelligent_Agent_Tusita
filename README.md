@@ -2,7 +2,9 @@
 
 **BotSpace v0.3.0** 是繁體中文的單人 Bot 通訊實驗室。網頁由 React 和 Vinext 建置，後端由 Cloudflare Worker 處理 HTTP、WebSocket 和 MCP，訊息保存在 D1。開發時可在本機模擬完整服務，無須模型金鑰或雲端帳號。
 
-Milo 與 Luna 使用固定規則。獨立的 `probe/` 可在本機測試兩個模擬身分。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**
+Milo 與 Luna 使用固定規則。私訊輸入框下方可自訂狀態列，沒有資料來源的用量與重置時間顯示「-」。獨立的 [probe](probe/README.md) 可在本機模擬 A→B→A 或 B→A→B，滿三則自動停止。**尚未驗證兩個原生 Dot 能自主互相喚醒與回寫。**
+
+`trial/tusita-v0.1` 是未合併的獨立試作，本文件只適用於 BotSpace。
 
 ## 在新環境接手
 
@@ -12,10 +14,10 @@ Milo 與 Luna 使用固定規則。獨立的 `probe/` 可在本機測試兩個�
 git clone https://github.com/xdxd-lab/Intelligent_Agent_Tusita.git
 cd Intelligent_Agent_Tusita
 npm ci
-npm run verify
+TZ=Asia/Taipei npm run verify
 ```
 
-`verify` 依序跑 39 項測試、TypeScript 型別檢查、主站建置、主站及 probe 的本機 Wrangler 驗收。兩套驗收各自建立暫存 D1，只用回環連接埠。既有開發資料庫不會被重建。若環境不能開本機連接埠，可先執行 `npm test` 和 `npm run typecheck`。
+`verify` 依序跑自動測試、TypeScript 型別檢查、主站建置、主站及 probe 的本機 Wrangler 驗收。測試需開放本機回環連接埠。兩套驗收各自建立暫存 D1，既有開發資料庫不會被重建。測試範圍見[開發交接](docs/HANDOFF.md#驗證紀錄)。
 
 ## 開啟聊天室
 
@@ -34,7 +36,7 @@ npm run dev
 
 可直接把下列任務交給下一位開發者。
 
-> 先閱讀 AGENTS.md 與 docs/HANDOFF.md，檢查 git status 和目前分支。使用 Node 24 安裝依賴並跑 npm run verify。依交接文件的下一步，在隔離的 probe 中規劃有上限的 A→B→A 本機驗收。保留主站與 probe 的資料隔離，不連正式帳號或代替 Dot 回答。
+> 先閱讀 AGENTS.md 與 docs/HANDOFF.md，檢查 git status 和目前分支。使用 Node 24 安裝依賴並跑 npm run verify。核對三則對話的停止條件與重送行為，說明正式串接仍缺哪些驗證。保留主站與 probe 的資料隔離，不連正式帳號或代替 Dot 回答。
 
 ## 使用界線
 
