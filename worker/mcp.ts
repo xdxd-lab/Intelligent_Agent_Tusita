@@ -1,3 +1,4 @@
+import {bearer} from './oauth.ts'
 import metadata from '../package.json' with {type:'json'}
 import {history, init, reply, rooms, sendOnce} from './core.ts'
 import {clean, cursor, InputError, record} from './input.ts'
@@ -22,6 +23,17 @@ const tools = [
     annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}
   }
 ]
+const seatTools=[
+  {name:'get_profile',description:'讀取目前授權席位的名稱、代號與頭像。',inputSchema:schema({}),annotations:{readOnlyHint:true}},
+  ...tools.map(tool=>tool.name==='send_message'?{...tool,description:tool.description.replace('MCP 助理','授權席位')}:tool)
+]
+function challenge(request:Request,status=401){
+  const meta=new URL('/.well-known/oauth-protected-resource/mcp',request.url)
+  const error=status===403?'insufficient_scope':'invalid_token'
+  const scope=status===403?'chat.read chat.reply':'chat.read'
+  return Response.json({error},{status,headers:{'Cache-Control':'no-store',
+    'WWW-Authenticate':`Bearer resource_metadata="${meta}", error="${error}", scope="${scope}"`}})
+}
 const event = {
   name:eventName, description:'房間中有人主動輸入 @Dot 時通知。僅包含人類訊息。',
   delivery:['webhook'], inputSchema:schema(room),
@@ -37,7 +49,7 @@ function only(args:Record<string,unknown>, ...keys:string[]) {
   if (Object.keys(args).some(k => !keys.includes(k))) throw new InputError('包含不支援的參數')
 }
 
-export async function rpc(db:D1Database, request:Request, raw:Record<string,unknown>, expectedOwner?:string) {
+export async function rpc(db:D1Database, request:Request, raw:Record<string,unknown>, expectedOwner?:string, env?:Cloudflare.Env) {
   const {method, id, params={}} = raw
   const validId = typeof id === 'string' || Number.isSafeInteger(id)
   const ok = (result:unknown) => json({jsonrpc:'2.0', id, result})
@@ -55,7 +67,7 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
       return ok({protocolVersion:typeof v === 'string' && versions.includes(v) ? v : versions[2], serverInfo, capabilities})
     }
     case 'ping': return ok({})
-    case 'tools/list': return ok({tools})
+    case 'tools/list': return ok({tools:env?seatTools:tools})
     case 'events/list': return ok({events:[event]})
     case 'tools/call':
     case 'events/subscribe':
@@ -65,17 +77,26 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
 
   // The private site must strip untrusted headers and authenticate users upstream.
   // No configured owner means discovery only, including in local Wrangler builds.
-  const owner = request.headers.get('oai-authenticated-user-id')
-  if (!expectedOwner || !owner || owner !== expectedOwner) return fail(-32001,'需要已驗證的網站擁有者')
+  const grant=env&&method==='tools/call'?await bearer(request,env):undefined
+  if(env&&method==='tools/call'){
+    if(!grant)return challenge(request)
+    if(params.name==='send_message'&&!grant.write)return challenge(request,403)
+  }
+  const owner = grant?.profile.id ?? request.headers.get('oai-authenticated-user-id')
+  if (!owner || (!grant && (!expectedOwner || owner !== expectedOwner))) return fail(-32001,'需要已驗證的網站擁有者')
   const result = (value:unknown, isError=false) => ok({content:[{type:'text',text:JSON.stringify(value)}],isError})
   try {
     const args = params.arguments === undefined ? {} : params.arguments
     if (!record(args)) throw new InputError('工具參數格式錯誤')
+    if(grant&&params.name==='get_profile'){
+      only(args)
+      return result(grant.profile)
+    }
     await init(db)
     const all = await rooms(db, owner)
     if (method === 'tools/call' && params.name === 'list_rooms') {
       only(args)
-      return result(all)
+      return grant&&!await grant.valid()?challenge(request):result(all)
     }
     const selected = all.find(r => r.id === args.room_id)
     if (!selected) throw new InputError('無此房間')
@@ -89,12 +110,13 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
       only(args, 'room_id', 'before_id')
       if (args.before_id !== undefined && typeof args.before_id !== 'number') throw new InputError('訊息編號格式錯誤')
       const before = args.before_id === undefined ? undefined : cursor(args.before_id, 1)
-      return result(await history(db, room, before, 40))
+      const page=await history(db,room,before,40)
+      return grant&&!await grant.valid()?challenge(request):result(page)
     }
     if (params.name === 'send_message') {
       only(args, 'room_id', 'text', 'request_id')
-      const eventId = 'mcp:'+await hash(JSON.stringify([owner, room, clean(args.request_id,120)]))
-      const {message, duplicate, needsReply} = await sendOnce(db, room, 'assistant', args.text, eventId)
+      const eventId = (grant?'seat:':'mcp:')+await hash(JSON.stringify([owner, room, clean(args.request_id,120)]))
+      const {message, duplicate, needsReply} = await sendOnce(db, room, grant?.profile.id??'assistant', args.text, eventId, grant?.insert)
       if (needsReply) await reply(db, message)
       return result({id:message.id, duplicate})
     }
@@ -104,6 +126,7 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
       console.error('Tusita MCP operation failed', method)
       return fail(-32603,'服務暫時無法使用')
     }
+    if(grant&&error.status===401)return challenge(request)
     return method === 'tools/call' ? result(error.message, true) : fail(-32602,error.message)
   }
 }

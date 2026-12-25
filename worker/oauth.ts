@@ -218,3 +218,37 @@ export async function oauth(request:Request,env:Cloudflare.Env):Promise<Response
     return invalid('server_error',503)
   }
 }
+
+const activeGrant=`
+  FROM oauth_tokens t JOIN seats s ON s.id=t.seat AND s.generation=t.generation
+  JOIN oauth_clients c ON c.id=t.client
+  WHERE t.hash=? AND t.resource=? AND t.kind='access' AND t.expires>?
+    AND t.revoked=0 AND t.claim IS NULL AND s.enabled=1
+    AND instr(' '||t.scope||' ',' chat.read ')>0
+`
+export async function bearer(request:Request,env:Cloudflare.Env){
+  const raw=/^Bearer ([-_A-Za-z0-9]{43})$/i.exec(request.headers.get('authorization')??'')?.[1]
+  if(!raw)return
+  const hash=await digest(raw), resource=new URL(request.url).origin+'/mcp'
+  const read=()=>env.DB.prepare('SELECT s.id,s.name,s.avatar,t.scope,c.redirect '+activeGrant)
+    .bind(hash,resource,Date.now()).first<{id:string;name:string;avatar:string;scope:string;redirect:string}>()
+  const grant=await read()
+  if(!grant||!allowed(env,grant.redirect))return
+  const {id,name,avatar,scope}=grant
+  return {
+    profile:{id,name,avatar,enabled:true},write:scope.split(' ').includes('chat.reply'),
+    valid:async()=>!!await read(),
+    // Check revocation, generation and write scope in the very statement that writes the message.
+    async insert(db:D1Database,room:string,author:string,body:string,event:string){
+      const now=Date.now()
+      const saved=await db.prepare(`
+        INSERT INTO messages(room,author,body,sent,event)
+        SELECT ?,s.id,?,?,? ${activeGrant}
+          AND s.id=? AND instr(' '||t.scope||' ',' chat.reply ')>0
+        ON CONFLICT(event) DO NOTHING RETURNING *
+      `).bind(room,body,now,event,hash,resource,now,author).first<import('./core.ts').Msg>()
+      if(!saved&&!await read())throw new InputError('授權已失效',401)
+      return saved
+    }
+  }
+}

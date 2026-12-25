@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {roomDB} from './room-db.mjs'
 import {handleApi} from '../worker/api.ts'
+import {digest,randomToken} from '../worker/admin.ts'
+import {bearer} from '../worker/oauth.ts'
 import {init} from '../worker/core.ts'
 
 const origin='https://tusita.test'
@@ -92,7 +94,7 @@ test('only the administrator can manage seats, normalize names and invalidate gr
   const edit=(data,id='dot1')=>call(path,{id,...data},cookie)
   const list=async()=> (await (await call(path,undefined,cookie)).json()).seats
   assert.equal((await list()).length,4)
-  for(const name of ['','  ','dot','ＤＯＴ','MILO','LuNa','我','Dot 2','dot  2','x\ny','\u202ex','x'.repeat(25),'@bad']){
+  for(const name of ['','  ','dot','ＤＯＴ','DOT1','dot2','Ｄｏｔ３','dot4','MILO','LuNa','我','Dot 2','dot  2','x\ny','\u202ex','x'.repeat(25),'@bad']){
     assert.equal((await edit({name})).status,400,name)
   }
   assert.equal((await edit({enabled:true},'dot5')).status,400)
@@ -152,3 +154,46 @@ test('per-source throttling preserves other sources and sessions, with a bounded
   assert.ok(blocked)
   assert.equal((await call('/api/state',undefined,cookie)).status,200)
 })
+
+test('seat names accept Unicode, spaces and 24 characters while dot1 through dot4 stay stable',async t=>{
+  const {call,migrate}=fixture(t)
+  migrate()
+  await call('/api/admin/setup',{setupCode,password})
+  const login=await call('/api/admin/login',{password})
+  const cookie=login.headers.get('set-cookie').split(';')[0]
+  const edit=(id,name)=>call('/api/seats',{id,name},cookie)
+  const list=async()=>(await (await call('/api/seats',undefined,cookie)).json()).seats
+  const before=await list()
+  assert.deepEqual(before.map(seat=>seat.id),['dot1','dot2','dot3','dot4'])
+  const cases=[['dot1','小 雪','小 雪'],['dot2','Morning   Star','Morning Star'],['dot3','長名稱'.repeat(8),'長名稱'.repeat(8)],['dot4','第四席位','第四席位']]
+  for(const [id,input,expected] of cases){
+    assert.equal((await edit(id,input)).status,200)
+    assert.equal((await list()).find(seat=>seat.id===id).name,expected)
+  }
+  assert.equal((await edit('dot1','長'.repeat(25))).status,400)
+  assert.equal((await edit('seat1','嘗試更換固定識別')).status,400)
+  assert.deepEqual((await list()).map(seat=>seat.id),['dot1','dot2','dot3','dot4'])
+})
+
+for(const change of [{enabled:false},{revoke:true}]){
+  test('a previously authorized write cannot race past '+Object.keys(change)[0],async t=>{
+    const {call,migrate,db,env,sql}=fixture(t)
+    migrate()
+    await init(db)
+    await call('/api/admin/setup',{setupCode,password})
+    const login=await call('/api/admin/login',{password})
+    const cookie=login.headers.get('set-cookie').split(';')[0]
+    const edit=values=>call('/api/seats',{id:'dot1',...values},cookie)
+    await edit({enabled:true})
+    sql.exec("INSERT INTO oauth_clients VALUES('test','https://claude.ai/api/mcp/auth_callback','none',NULL,0)")
+    const access=randomToken()
+    sql.prepare("INSERT INTO oauth_tokens VALUES(?,'access','family','dot1',0,'test','chat.read chat.reply',?,?,NULL,0)")
+      .run(await digest(access),origin+'/mcp',Date.now()+60000)
+    const req=new Request(origin+'/mcp',{headers:{authorization:'Bearer '+access}})
+    const grant=await bearer(req,env)
+    assert.ok(grant?.write)
+    assert.equal((await edit(change)).status,200)
+    await assert.rejects(grant.insert(db,'lobby','dot1','late','race'),{status:401})
+    assert.equal(sql.prepare("SELECT count(*) n FROM messages WHERE event='race'").get().n,0)
+  })
+}

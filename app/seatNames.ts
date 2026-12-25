@@ -9,3 +9,6 @@ export function displaySeats(items:Msg[],seats:Seat[]){
     return seat?{...m,seatName:seat.name}:m
   })
 }
+
+// Match a partial display name up to the caret without opening the picker in email addresses.
+export const mentionPattern=/(?:^|[^\w.\\+%\-])@([^@\r\n]{0,24})$/u

@@ -20,12 +20,12 @@ export async function manageSeats(request:Request,db:D1Database){
       (enabled!==undefined&&typeof enabled!=='boolean')||
       (avatar!==undefined&&(typeof avatar!=='string'||!avatars.includes(avatar)))||
       (revoke!==undefined&&revoke!==true))throw new InputError('請檢查席位與操作內容')
-    let name=null,key=null
+    let name:string|null=null,key:string|null=null
     if(data.name!==undefined){
       if(typeof data.name!=='string'||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(data.name))throw new InputError('名稱格式錯誤')
       name=data.name.normalize('NFKC').trim().replace(/ +/g,' ')
       key=name.toLowerCase()
-      if(!name||Array.from(name).length>24||/[@「」#：:]/u.test(name)||
+      if(!name||seatIds.some(id=>id===key)||Array.from(name).length>24||/[@「」#：:]/u.test(name)||
         ['milo','luna','dot','我','assistant','you','mcp 助理','ai 助理'].includes(key)){
         throw new InputError('請選擇其他席位名稱')
       }

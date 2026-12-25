@@ -77,9 +77,9 @@ const replyEvent = (id:number) => 'reply:'+id
 
 // Only a new message may trigger a notification. A retry can repair a failed reply.
 // Concurrent repairs are safe because post() enforces the same unique reply event.
-export async function sendOnce(db:D1Database, room:string, author:'you'|'assistant', text:unknown, event:string) {
+export async function sendOnce(db:D1Database, room:string, author:string, text:unknown, event:string, insert=post) {
   const body = clean(text)
-  const inserted = await post(db, room, author, body, event)
+  const inserted = await insert(db, room, author, body, event)
   if (inserted) return {message:inserted, duplicate:false, needsReply:true}
   const prior = await db.prepare('SELECT * FROM messages WHERE event=?').bind(event).first<Msg>()
   if (!prior) throw Error('Missing message after event conflict')

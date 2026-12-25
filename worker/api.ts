@@ -137,7 +137,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {
       const data = await readObject(request)
-      if (path === '/mcp') return await rpc(db, request, data, owner)
+      if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined)
       const id = roomId(data.room === undefined ? params.get('room') ?? 'lobby' : data.room)
       return await write(db, ctx, path, data, id, owner)
     }

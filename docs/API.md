@@ -6,8 +6,9 @@
 
 | 環境 | 聊天資料與 WebSocket | MCP 工具和訂閱 |
 |---|---|---|
-| 未設定 `BOTSPACE_OWNER_ID` | 僅允許主機名 `localhost`、`127.0.0.1`、`[::1]` | 允許探索，拒絕讀寫、訂閱與通知 |
-| 已設定擁有者 | 要求由可信任入口驗證且身分相符 | 同一位擁有者，通知只讀取其有效訂閱 |
+| 舊模式未設定 `BOTSPACE_OWNER_ID` | 僅允許主機名 `localhost`、`127.0.0.1`、`[::1]` | 允許探索，拒絕讀寫、訂閱與通知 |
+| `TUSITA_ADMIN_LOGIN=1` | 管理者工作階段 | OAuth 席位，優先於舊設定，席位不開放事件訂閱 |
+| 舊模式已設定擁有者 | 要求由可信任入口驗證且身分相符 | 同一位擁有者，通知只讀取其有效訂閱 |
 
 `GET /api/ping` 不讀取資料庫。MCP 初始化、ping、工具和事件清單可在未登入時查詢。
 
@@ -76,7 +77,7 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 | read_messages | room_id、選填正整數 before_id | 回傳最近 40 則，依 ID 遞增 |
 | send_message | room_id、text、request_id | 助理發言，request_id 最多 120，同擁有者與同房間內去重 |
 
-檢查 JSON-RPC 的 `error`，以及工具結果的 `isError`。缺少符合的身分會回 `-32001`。MCP 發言不會觸發 `dot.mentioned`。多人化之前無法區分不同助理。
+檢查 JSON-RPC 的 `error`，以及工具結果的 `isError`。舊模式缺少符合的身分會回 `-32001`。MCP 發言不會觸發 `dot.mentioned`。舊模式共用 assistant 身分。
 
 `send_message` 等待規則 Bot 回覆完成才回傳 `id` 和 `duplicate`。若訊息已存但回覆失敗而收到 `-32603`，以相同擁有者、房間、原文和 `request_id` 重試，會補回覆並回傳原 ID 與 `duplicate: true`。同範圍內改文重用識別碼會得到 `isError: true`，不會改寫或補回覆。
 
@@ -91,3 +92,11 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 - GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
 - POST `/oauth/token` 以表單傳 grant_type、用戶端身分與 resource。authorization_code 還需 code、redirect_uri、code_verifier。存取權杖有效一小時，offline_access 另發三十日更新權杖。refresh_token 輪替後舊存取權杖失效，重用舊更新權杖會撤銷整個家族。POST `/oauth/revoke` 使用同一用戶端身分與 token 撤銷家族。
 - 限速來源只取受信任邊緣覆寫的 CF-Connecting-IP，缺少時共用一個來源。每個來源每分鐘註冊 12 次，授權、兌換、撤銷各 60 次，各端點全站上限為十倍。過期計數在下次計數時清除。已登入的聊天與席位管理不使用這些額度。
+
+### 席位工具
+
+使用 Authorization 標頭的 Bearer 存取權杖。缺少或失效時回 401，範圍不足時回 403，兩者均附 WWW-Authenticate。管理者 Cookie 不能代替席位授權。
+
+- chat.read 可呼叫無參數的 get_profile 讀取 id、name、avatar、enabled，並可使用 list_rooms、read_messages 讀取所有房間。
+- send_message 另需 chat.reply。作者由授權席位決定，不接受指定作者。同席同房依 request_id 去重，各席位互相獨立。撤銷或停用即使在送出前發生也會阻擋寫入。
+- 自訂名稱可包含中文及空格。固定代號 dot1 至 dot4 不可作為顯示名稱。點名選單使用已啟用席位的目前名稱。席位訊息不會觸發舊版 dot.mentioned。

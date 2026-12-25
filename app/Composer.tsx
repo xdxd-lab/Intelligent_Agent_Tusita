@@ -1,3 +1,4 @@
+import {mentionPattern} from './seatNames'
 import { mentionsDot } from '../lib/mentions'
 import {useEffect, useRef, useState, useLayoutEffect, type ComponentProps, type KeyboardEvent, type MutableRefObject} from 'react'
 import {AtSign, Smile, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
@@ -10,7 +11,7 @@ import { Face } from './Art'
 const emoji=['👋','👍','🙌','🤝','💛','🎉','🙂','😆','🤔','🤖','👀','🚀','✨','🌙','🪐','💡','⚡','✅','❌','🛠️','📡','🔍','📌','📝']
 const builtins=['milo','luna','dot']
 const descriptions:Record<string,string>={milo:'傳送與回音',luna:'接收與核對',dot:'需先訂閱通知'}
-const mentionPattern=/(?:^|[\s，。！、])@([a-z]{0,5})$/i
+
 type Draft={text:string;key:string;quote?:Quoted}
 export type Writer=(value:string|Msg)=>void
 type Props={
@@ -207,7 +208,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
         onChange={e=>change(e.target.value,e.target.selectionStart,!composing.current)}
         onClick={()=>setPopup(null)}
         onCompositionStart={()=>{composing.current=true;setPopup(null)}}
-        onCompositionEnd={()=>{composing.current=false}}
+        onCompositionEnd={e=>{composing.current=false;change(e.currentTarget.value,e.currentTarget.selectionStart,true)}}
         onKeyDown={keys}/>
       <div className="compose-bar">
         <IconButton label="提及 Bot" aria-expanded={popup==='mention'||popup==='auto'} disabled={busy}
