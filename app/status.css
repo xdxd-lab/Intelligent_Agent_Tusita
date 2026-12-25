@@ -114,3 +114,12 @@
   .status-choices small{font-size:.76rem}
   .status-options .pref-group{margin-bottom:12px}
 }
+
+@media(max-height:500px) and (min-width:680px){
+  .write-area:has(.dm-status:not(.expanded)){
+    display:grid;grid-template-columns:minmax(0,1fr) 294px;align-items:center;gap:5px;
+  }
+  .write-area:has(.dm-status) .dm-status{margin:0}
+  .write-area:has(.dm-status)>:is(.write-error,.dot-warning,.send-state){grid-column:1/-1}
+  .dm-status:not(.expanded) .usage-meter{width:30px}
+}

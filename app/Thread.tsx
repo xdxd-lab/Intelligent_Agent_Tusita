@@ -197,7 +197,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
     const label=date(Date.parse(iso))
     setReadingDate(label===today?'今天':label)
     if(hideDate.current)clearTimeout(hideDate.current)
-    hideDate.current=setTimeout(()=>setReadingDate(''),1100)
+    hideDate.current=setTimeout(()=>setReadingDate(''),600)
   },[today])
   useEffect(()=>()=>{if(hideDate.current)clearTimeout(hideDate.current)},[])
   const gotoEnd=useCallback(()=>{
@@ -267,13 +267,16 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
     observer.observe(match)
     return ()=>observer.disconnect()
   },[hit,search,capture])
+  const previousTop=useRef(0)
   function onScroll(){
     const el=viewport.current
     if(!el)return
     const near=el.scrollHeight-el.scrollTop-el.clientHeight<=42
     pinned.current=near||onlyIntro
     setAway(!near&&!onlyIntro)
-    if(!near&&!onlyIntro)capture(!needle&&el.scrollTop>42&&log.length>12)
+    const fast=Math.abs(el.scrollTop-previousTop.current)>32
+    previousTop.current=el.scrollTop
+    if(!near&&!onlyIntro)capture(fast&&!needle&&el.scrollTop>42&&log.length>12)
     else{reading.current=null;setReadingDate('')}
     if(near&&!document.hidden&&!needle){setUnread(0);markRead(id,last)}
   }
@@ -332,7 +335,9 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
         </div>
       </div>
       {away&&readingDate&&!needle&&<span className="scroll-date" aria-hidden="true">{readingDate}</span>}
-      {away&&<button className="jump" onClick={()=>{endSearch();gotoEnd()}}><ChevronDown size={17}/>{unread?unread+' 則新訊息':'回到最新'}</button>}
+      {away&&<button className="jump" onClick={()=>{endSearch();gotoEnd()}} aria-label={unread?unread+' 則新訊息':'回到最新'}>
+        <ChevronDown size={17}/>{unread||null}<span>{unread?'則新訊息':'回到最新'}</span>
+      </button>}
     </div>
   </>
 }

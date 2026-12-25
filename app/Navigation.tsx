@@ -31,6 +31,10 @@ export function Sidebar({space,id,select,open,toggle,drafts,drawer=false,slim=fa
         {active?<Radio className="active-wave" aria-label="接力中" size={17}/>:unread?<i className="unread"/>:null}
       </button>
   }
+  const connect=<button className="connect" onClick={()=>open('mcp')} aria-label="連接 Dot" title="連接 Dot">
+    <Plug size={21}/><span><b>連接 Dot<ChevronRight size={16}/></b><small>{space.selected?.subs?'本房間已訂閱':'查看串接方式'}</small></span>
+    <Orbit/>
+  </button>
   return <div className={'sidebar'+(slim?' slim':'')}>
     <div className="brand">
       {slim?<IconButton label="展開側邊欄" onClick={toggle}><img alt="" src="/favicon.svg"/><PanelLeftOpen/></IconButton>:
@@ -49,11 +53,9 @@ export function Sidebar({space,id,select,open,toggle,drafts,drawer=false,slim=fa
         <div className="nav-title bot-title"><h2>Bot 私訊</h2></div>
         {space.rooms.filter(x=>bots.includes(x.id)).map(row)}
       </nav>
+      {drawer&&connect}
     </div>
-    <button className="connect" onClick={()=>open('mcp')} aria-label="連接 Dot" title="連接 Dot">
-      <Plug size={21}/><span><b>連接 Dot<ChevronRight size={16}/></b><small>{space.selected?.subs?'本房間已訂閱':'查看串接方式'}</small></span>
-      <Orbit/>
-    </button>
+    {!drawer&&connect}
     <div className="account">
       {!slim&&<><Avatar id="you" size={39}/><div><b>使用者</b><small><LockKeyhole size={12}/>私人空間</small></div></>}
       {!slim&&!drawer&&<IconButton label="鍵盤快速鍵" className="key-help" onClick={()=>open('shortcuts')}><Keyboard/></IconButton>}

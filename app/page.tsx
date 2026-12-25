@@ -23,9 +23,12 @@ const titles={
 
 type Layer=Modal|'left'|'right'
 function useCompactScreen(){
-  const [width,setWidth]=useState(1400)
+  const [screen,setScreen]=useState({phone:false,narrow:false})
   useEffect(()=>{
-    const sync=()=>setWidth(window.innerWidth)
+    const sync=()=>{
+      const short=innerHeight<=500
+      setScreen({phone:innerWidth<=740||short,narrow:innerWidth<=1070||short})
+    }
     const vv=window.visualViewport
     function fitKeyboard(){
       if(!vv)return
@@ -38,7 +41,7 @@ function useCompactScreen(){
     vv?.addEventListener('resize',fitKeyboard)
     return ()=>{removeEventListener('resize',sync);vv?.removeEventListener('resize',fitKeyboard)}
   },[])
-  return {phone:width<=740,narrow:width<=1070}
+  return screen
 }
 
 export default function Page(){

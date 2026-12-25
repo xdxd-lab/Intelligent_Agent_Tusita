@@ -1,6 +1,6 @@
 import { mentionsDot } from '../lib/mentions'
 import {useEffect, useRef, useState, useLayoutEffect, type ComponentProps, type KeyboardEvent, type MutableRefObject} from 'react'
-import {AtSign, Smile, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
+import {AtSign, Smile, Zap, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
 import { api, deliveryError, bots, isOnline, isRun, names, quotedMessage, withQuote, type Msg, type Quoted, type Notifier } from './model'
 import type { Space } from './useSpace'
 import { Avatar, IconButton } from './Elements'
@@ -23,13 +23,14 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
   // Only propagate a changed set of room IDs, never the content of drafts.
   const draftIds=Object.keys(drafts).filter(key=>drafts[key].quote||drafts[key].text.trim()).join(',')
   useEffect(()=>onDrafts(draftIds?draftIds.split(','):[]),[draftIds,onDrafts])
-  const [popup,setPopup]=useState<'emoji'|'mention'|'auto'|null>(null)
+  const [popup,setPopup]=useState<'emoji'|'mention'|'auto'|'quick'|null>(null)
   const [cursor,setCursor]=useState(0)
   const [choose,setChoose]=useState(0)
   const [sending,setSending]=useState<Record<string,boolean>>({})
   const [errors,setErrors]=useState<Record<string,ReturnType<typeof deliveryError>|undefined>>({})
   const input=useRef<HTMLTextAreaElement>(null)
   const emojiTrigger=useRef<HTMLButtonElement>(null)
+  const quickTrigger=useRef<HTMLButtonElement>(null)
   const grid=useRef<HTMLDivElement>(null)
   const root=useRef<HTMLDivElement>(null)
   const current=useRef(id)
@@ -50,6 +51,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
   const mentioning=popup==='auto'||popup==='mention'
   useLayoutEffect(()=>{
     if(popup==='emoji')grid.current?.querySelector('button')?.focus({preventScroll:true})
+    else if(popup==='quick')root.current?.querySelector<HTMLButtonElement>('.quick button:enabled')?.focus({preventScroll:true})
     else if(mentioning){
       input.current?.focus({preventScroll:true})
       root.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
@@ -85,7 +87,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
     const esc=(event:globalThis.KeyboardEvent)=>{
       if(event.key==='Escape'&&!event.isComposing&&!composing.current&&event.keyCode!==229){
         setPopup(null)
-        const trigger=popup==='emoji'?emojiTrigger:input
+        const trigger=popup==='emoji'?emojiTrigger:popup==='quick'?quickTrigger:input
         trigger.current?.focus({preventScroll:true})
         event.stopPropagation()
       }
@@ -195,7 +197,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
       <Radio size={15}/>{space.selected?.steps===space.selected?.total?'測試完成':'測試已停止'} · {space.selected?.steps} 則
       <b>查看詳情</b>
     </button>}
-    <div className="quick">
+    <div id="quick-menu" className={'quick'+(popup==='quick'?' open':'')} onClick={()=>setPopup(null)}>
       {!dm&&<button className={'compact-test'+(space.running?' active':'')} onClick={test}>
         {space.running?<Radio size={15}/>:<Play fill="currentColor" size={13}/>}
         {space.running?space.selected?.steps+' / '+space.selected?.total+' 則':'開始測試'}
@@ -214,7 +216,7 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
         <Quote size={16}/><div><b>引用 {quote.author}</b><span>{quote.excerpt}</span></div>
         <IconButton label="取消引用" disabled={busy} onClick={()=>updateQuote()}><X size={17}/></IconButton>
       </div>}
-      {popup&&<div id="composer-choices" role={mentioning?'listbox':'group'} aria-label={mentioning?'提及對象':'表情符號'}
+      {popup&&popup!=='quick'&&<div id="composer-choices" role={mentioning?'listbox':'group'} aria-label={mentioning?'提及對象':'表情符號'}
         className={'chooser '+(popup==='emoji'?'emoji':'mentions')}>
         {popup==='emoji'?<>
           <div className="picker-title">表情符號<IconButton label="關閉表情符號" onClick={()=>{setPopup(null);emojiTrigger.current?.focus()}}><X size={16}/></IconButton></div>
@@ -234,6 +236,8 @@ export function Composer({id,space,onSent,notify,test,result,connect,writer,onDr
         onCompositionEnd={()=>{composing.current=false}}
         onKeyDown={keys}/>
       <div className="compose-bar">
+        <IconButton className="quick-toggle" ref={quickTrigger} label="快速測試" aria-expanded={popup==='quick'} aria-controls="quick-menu"
+          onClick={()=>setPopup(popup==='quick'?null:'quick')}><Zap/></IconButton>
         <IconButton label="提及 Bot" aria-expanded={popup==='mention'||popup==='auto'} disabled={busy}
           aria-haspopup="listbox" onClick={()=>{setChoose(0);setPopup(mentioning?null:'mention')}}><AtSign/></IconButton>
         <IconButton ref={emojiTrigger} label="表情符號" aria-expanded={popup==='emoji'} disabled={busy}
