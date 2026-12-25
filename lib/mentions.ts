@@ -40,10 +40,19 @@ export function namedSeats(body:string,seats:MentionSeat[]){
   const matches:MentionSeat[]=[]
   for(const part of plain.split('@').slice(1)){
     const text=part.normalize('NFKC').toLowerCase()
-    const target=targets.find(({name})=>{
+    function matchesName(name:string,compact=false){
       const key=name.toLowerCase()
-      return text.startsWith(key)&&!/[\p{L}\p{N}_-]/u.test(text.charAt(key.length))
-    })
+      let end=0
+      for(const ch of key){
+        if(compact&&ch===' ')continue
+        if(compact&&end)while(text[end]===' ')end++
+        if(!text.startsWith(ch,end))return false
+        end+=ch.length
+      }
+      return !/[_-]/.test(text.charAt(end))&&!(/[a-z0-9]$/.test(key)&&/[a-z0-9]/.test(text.charAt(end)))
+    }
+    const target=targets.find(s=>matchesName(s.name))??targets.find(s=>matchesName(s.name,true))
+      ??seats.find(s=>matchesName(s.id))
     if(target)matches.push(target)
   }
   return matches

@@ -44,7 +44,7 @@ test('first enabled mention, four seats, quoted names, live rename, stable recei
  await assert.rejects(answer('dot4',run,last,'extra'),/不要改用一般發言重送/)
 })
 
-for(const [body,reason] of [['結束',/沒有點名/],['@Dot 1 @Dot 2',/自己/],['@Milo @Dot 2',/Milo/],['@Luna',/Luna/],['@我',/使用者/],['@Dot 3',/停用/],['> @Dot 2\n~~~js\n@Dot 2\n~~~\n    @Dot 2\n`@Dot 2`',/沒有點名/]]){
+for(const [body,reason] of [['結束',/沒有點名/],['@Dot 1 @Dot 1',/自己/],['@Milo @Luna',/Milo/],['@Luna',/Luna/],['@我',/使用者/],['@Dot 3',/停用/],['> @Dot 2\n~~~js\n@Dot 2\n~~~\n    @Dot 2\n`@Dot 2`',/沒有點名/]]){
  test('end reason for '+body,async t=>{
   const {sql,start,answer,state}=await fixture(t)
   sql.exec("UPDATE seats SET enabled=0 WHERE id='dot3'")
@@ -100,4 +100,33 @@ test('a failed queue write rolls back the message, receipt and handoff',async t=
  assert.equal(sql.prepare('SELECT count(*) n FROM turn_outbox').get().n,1)
  await stopTurn(db,'lobby',run)
  assert.equal(sql.prepare('SELECT count(*) n FROM turn_outbox').get().n,0)
+})
+
+test('Chinese and Japanese adjacency, aliases, longest name and fullwidth exclusions',async t=>{
+ const {db,sql,start,answer,state}=await fixture(t)
+ sql.exec("UPDATE seats SET name='小 明',name_key='小 明' WHERE id='dot3';UPDATE seats SET name='小',name_key='小' WHERE id='dot4'")
+ for(const [text,seat] of [['@Dot 2你覺得呢','dot2'],['請@Dot 2接著說','dot2'],['@Dot2','dot2'],['@dot2','dot2'],
+  ['@Dot 10 @Dot 1','dot1'],['＠Dot 1 @dot2です','dot2'],['@小 明你好','dot3'],['@小花','dot4']]){
+  const run=await start(text,3,crypto.randomUUID())
+  assert.equal((await state()).seat,seat,text)
+  await stopTurn(db,'lobby',run)
+ }
+ sql.exec("UPDATE seats SET name='小明',name_key='小明' WHERE id='dot3'")
+ const run=await start('@小明你怎麼看')
+ assert.equal((await state()).seat,'dot3')
+ sql.exec("UPDATE seats SET enabled=0 WHERE id='dot2'")
+ await answer('dot3',run,run,'我是 @小明，@Dot2 @dot1 請接')
+ assert.equal((await state()).seat,'dot1')
+})
+test('racing rename reparses the current roster once',async t=>{
+ const {db,sql,start,state}=await fixture(t)
+ const batch=db.batch.bind(db)
+ let calls=0
+ db.batch=statements=>{
+  if(!calls++)sql.exec("UPDATE seats SET name='別名',name_key='別名' WHERE id='dot1'")
+  return batch(statements)
+ }
+ await start('@Dot 1 @Dot 2')
+ assert.equal((await state()).seat,'dot2')
+ assert.equal(calls,2)
 })

@@ -17,7 +17,7 @@ function fixture(t){
     method:data?'POST':'GET',headers:{'content-type':'application/json',cookie,...(source?{origin:source}:{})},
     body:data?JSON.stringify(data):undefined
   }),env,{waitUntil(){}})
-  const migrate=()=>sql.exec(readFileSync(new URL('../drizzle/0001_seats.sql',import.meta.url),'utf8'))
+  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
   return {call,env,db,sql,migrate}
 }
 

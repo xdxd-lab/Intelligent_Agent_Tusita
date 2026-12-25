@@ -44,7 +44,8 @@ export async function inbox(db:D1Database,id:string){
 }
 
 function handoff(body:string,roster:Seat[],author:string){
-  const target=namedSeats(body,roster)[0]
+  const mentions=namedSeats(body,roster)
+  const target=mentions.find(s=>s.enabled&&s.id!==author)??mentions[0]
   if(!target)return {reason:'沒有點名下一席'}
   if(target.id===author)return {reason:'點名了自己'}
   if(['Milo','Luna'].includes(target.id))return {reason:'點名了規則助理 '+target.id}
@@ -64,7 +65,7 @@ export function startTurn(db:D1Database,room:string,text:unknown,event:string,to
   return writeTurn(db,room,text,event,total)
 }
 
-async function writeTurn(db:D1Database,room:string,text:unknown,event:string,total:number|null,answer?:Answer){
+async function writeTurn(db:D1Database,room:string,text:unknown,event:string,total:number|null,answer?:Answer,retry=true):Promise<{message:Msg;duplicate:boolean}>{
   const body=clean(text), author=answer?.author??'you'
   const run=answer?.run??null, last=answer?.last??null
   const roster=await seats(db)
@@ -104,7 +105,13 @@ async function writeTurn(db:D1Database,room:string,text:unknown,event:string,tot
       AND s.expires>? AND ${claimed}`).bind(now,now,event,now,event,claim)
   ])
   const message=await db.prepare('SELECT * FROM messages WHERE event=?').bind(event).first<Msg>()
-  if(!message)throw new InputError(answer?stale:next.seat?busy:'請先點名已啟用的 AI 席位',409)
+  if(!message){
+    if(JSON.stringify(roster)!==JSON.stringify(await seats(db))){
+      if(retry)return writeTurn(db,room,text,event,total,answer,false)
+      throw new InputError('席位剛剛變更，請確認名稱後再試',409)
+    }
+    throw new InputError(answer?stale:next.seat?busy:'請先點名已啟用的 AI 席位',409)
+  }
   if(!saved.meta.changes){
     const match=await db.prepare('SELECT 1 FROM turn_receipts WHERE event=? AND run IS ? AND reply_to IS ? AND total IS ?')
       .bind(event,run,last,total).first()

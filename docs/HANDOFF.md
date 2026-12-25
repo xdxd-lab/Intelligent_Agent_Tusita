@@ -2,7 +2,7 @@
 
 ## 管理者登入與席位
 
-預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位先以 API 啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
+預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001、0002 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位先以 API 啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
 
 執行 verify 後，另以 `node --test tests/oauth-browser.mjs` 驗證 Chromium 設定、登入、授權、兌換與登出。環境須提供 playwright-core 和 Chromium，可用 PLAYWRIGHT_MODULE、CHROMIUM_PATH 指定本機安裝位置。若要保留截圖，設定 TUSITA_SCREENSHOTS 指向儲存庫外的目錄。
 

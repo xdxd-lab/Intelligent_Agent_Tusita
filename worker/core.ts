@@ -1,3 +1,4 @@
+import {currentTurn} from './turns.ts'
 import type {Seat} from './seats.ts'
 import {ruleReply} from '../lib/mentions.ts'
 import {clean, InputError} from './input.ts'
@@ -77,7 +78,7 @@ export async function snapshot(db:D1Database, id:string, after:number, owner?:st
   const now = Date.now()
   const roomsVersion = await roomVersion(list, now, roster)
   const unchanged = typeof knownVersion === 'string' && knownVersion.length === 64 && knownVersion === roomsVersion
-  return {rooms:unchanged ? undefined : list, ...(roster&&!unchanged?{seats:roster}:{}), roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
+  return {...(roster?{dialogue:await currentTurn(db,id)}:{}),rooms:unchanged ? undefined : list, ...(roster&&!unchanged?{seats:roster}:{}), roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
 }
 
 export async function post(db:D1Database, room:string, author:string, body:string, event:string) {
