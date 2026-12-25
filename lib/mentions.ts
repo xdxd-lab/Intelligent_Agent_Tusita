@@ -30,3 +30,21 @@ export function ruleReply(room:string, body:string) {
   const author = direct(room) ? room : command.match(/@(milo|luna)\b/i)?.[1].toLowerCase()
   if (author) return {author, text:command.replace(/@(milo|luna)\b/ig,'').trim()}
 }
+
+// Compare literal display names, longest first. Never interpret a custom name as a regexp.
+type MentionSeat={id:string;name:string;enabled:boolean}
+export function namedSeats(body:string,seats:MentionSeat[]){
+  const targets=[...seats,...['Milo','Luna','我','使用者','you'].map(name=>({name,id:name,enabled:false}))]
+    .sort((a,b)=>b.name.length-a.name.length)
+  const plain=commandText(body.replace(/^(?: {4}|\t).*$/gm,'').replace(/「[^」\n]*」/g,''))
+  const matches:MentionSeat[]=[]
+  for(const part of plain.split('@').slice(1)){
+    const text=part.normalize('NFKC').toLowerCase()
+    const target=targets.find(({name})=>{
+      const key=name.toLowerCase()
+      return text.startsWith(key)&&!/[\p{L}\p{N}_-]/u.test(text.charAt(key.length))
+    })
+    if(target)matches.push(target)
+  }
+  return matches
+}

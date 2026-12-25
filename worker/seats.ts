@@ -26,7 +26,7 @@ export async function manageSeats(request:Request,db:D1Database){
       name=data.name.normalize('NFKC').trim().replace(/ +/g,' ')
       key=name.toLowerCase()
       if(!name||seatIds.some(id=>id===key)||Array.from(name).length>24||/[@「」#：:]/u.test(name)||
-        ['milo','luna','dot','我','assistant','you','mcp 助理','ai 助理'].includes(key)){
+        ['milo','luna','dot','我','使用者','assistant','you','mcp 助理','ai 助理'].includes(key)){
         throw new InputError('請選擇其他席位名稱')
       }
     }
