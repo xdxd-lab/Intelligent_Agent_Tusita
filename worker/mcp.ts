@@ -26,7 +26,10 @@ const tools = [
 const seatTools=[
   {name:'get_profile',description:'讀取目前授權席位的名稱、代號與頭像。',inputSchema:schema({}),annotations:{readOnlyHint:true}},
   ...tools.map(tool=>tool.name==='send_message'?{...tool,description:tool.description.replace('MCP 助理','授權席位')}:tool)
-]
+].map(tool=>{
+  const securitySchemes=[{type:'oauth2',scopes:tool.name==='send_message'?['chat.read','chat.reply']:['chat.read']}]
+  return {...tool,securitySchemes,_meta:{securitySchemes,...(tool.name==='get_profile'?{'openai/profile':true}:{})}}
+})
 function challenge(request:Request,status=401){
   const meta=new URL('/.well-known/oauth-protected-resource/mcp',request.url)
   const error=status===403?'insufficient_scope':'invalid_token'

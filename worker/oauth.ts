@@ -29,10 +29,22 @@ async function register(request:Request,env:Cloudflare.Env){
   if(typeof method!=='string'||!methods.includes(method)||!Array.isArray(types)||!types.includes('authorization_code')||
     !types.every(v=>grants.includes(v))||!Array.isArray(responses)||responses.length!==1||responses[0]!=='code')return invalid('invalid_client_metadata')
   const id=randomToken(), secret=method==='none'?null:randomToken(), now=Date.now()
-  const result=await env.DB.prepare(`
+  // Remove invalid grants before checking capacity. Keep used refresh tokens while
+  // their family lives, so a replay can still revoke its descendants.
+  const db=env.DB
+  const [,,,result]=await db.batch([
+    db.prepare(`DELETE FROM oauth_codes WHERE expires<=? OR NOT EXISTS(
+      SELECT 1 FROM seats WHERE id=oauth_codes.seat AND enabled=1 AND generation=oauth_codes.generation)`).bind(now),
+    db.prepare(`DELETE FROM oauth_tokens WHERE expires<=? OR revoked=1 OR NOT EXISTS(
+      SELECT 1 FROM seats WHERE id=oauth_tokens.seat AND enabled=1 AND generation=oauth_tokens.generation)`).bind(now),
+    db.prepare(`DELETE FROM oauth_clients WHERE created<=?
+      AND NOT EXISTS(SELECT 1 FROM oauth_codes WHERE client=oauth_clients.id)
+      AND NOT EXISTS(SELECT 1 FROM oauth_tokens WHERE client=oauth_clients.id)`).bind(now-3600_000),
+    db.prepare(`
     INSERT INTO oauth_clients(id,redirect,method,secret_hash,created)
     SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM oauth_clients)<500
-  `).bind(id,uris[0],method,secret&&await digest(secret),now).run()
+  `).bind(id,uris[0],method,secret&&await digest(secret),now)
+  ])
   if(!result.meta.changes)return invalid('temporarily_unavailable',429)
   return replyJson({client_id:id,client_id_issued_at:Math.floor(now/1000),redirect_uris:uris,token_endpoint_auth_method:method,
     grant_types:types,response_types:responses,...(secret?{client_secret:secret,client_secret_expires_at:0}:{})},201)
@@ -44,7 +56,7 @@ function escape(value:string){
 function page(title:string,content:string,callback=''){
   const style='body{margin:0;padding:16px;background:#f6f7fb;color:#1e2236;font:16px/1.6 system-ui}main{max-width:26rem;margin:5vh auto;padding:24px;background:white;border-radius:22px}label,input,button,select{display:block;width:100%;box-sizing:border-box;font:inherit}button,input,select{border:1px solid #717895;background:white;color:inherit;min-height:44px;padding:8px 12px;border-radius:12px;margin:6px 0 16px}button{cursor:pointer;font-weight:bold}button:first-of-type{background:#ffda50;border:0}h1{font-size:1.35rem}p{overflow-wrap:anywhere}'
   return new Response('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+' · Tusita</title><style>'+style+'</style><main><b>Tusita</b><h1>'+title+'</h1>'+content+'</main></html>',{
-    headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'same-origin',
       'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' "+callback}}
   )
 }
@@ -153,13 +165,20 @@ async function exchange(db:D1Database,c:Client,q:URLSearchParams,resource:string
   }else{
     const proof=q.get('code_verifier')
     if(!proof||!/^[-._~a-zA-Z0-9]{43,128}$/.test(proof)||q.get('redirect_uri')!==c.redirect)return invalid('invalid_grant')
+    const challenge=await digest(proof)
+    // A valid repeat of the same code invalidates the family minted by its first use.
+    batch.push(db.prepare(`
+      UPDATE oauth_tokens SET revoked=1 WHERE family=? AND client=? AND EXISTS(
+        SELECT 1 FROM oauth_codes WHERE hash=? AND client=? AND resource=? AND challenge=? AND claim IS NOT NULL
+      )
+    `).bind(hash,c.id,hash,c.id,resource,challenge))
     batch.push(db.prepare(`
       UPDATE oauth_codes SET claim=? WHERE hash=? AND client=? AND resource=?
       AND claim IS NULL AND expires>? AND challenge=? AND ${enabled}
-    `).bind(claim,hash,c.id,resource,now,await digest(proof)))
+    `).bind(claim,hash,c.id,resource,now,challenge))
   }
   // Both inserts depend on this batch's unique claim, never on a prior read.
-  const access=randomToken(), next=randomToken(), family=randomToken()
+  const access=randomToken(), next=randomToken(), family=hash
   for(const [kind,value,expires] of [['access',access,now+3600_000],['refresh',next,now+30*86400_000]] as const){
     batch.push(db.prepare(`
       INSERT INTO oauth_tokens(hash,kind,family,seat,generation,client,scope,resource,expires)

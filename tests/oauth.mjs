@@ -35,6 +35,14 @@ async function setupAndEnable(){
 
 test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and replay revocation',async()=>{
  const cookie=await setupAndEnable()
+ const listing=await call('/mcp','POST',JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),{'content-type':'application/json'})
+ const tools=(await listing.json()).result.tools
+ assert.equal(tools.length,4)
+ for(const tool of tools){
+  assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:tool.name==='send_message'?['chat.read','chat.reply']:['chat.read']}])
+  assert.deepEqual(tool._meta.securitySchemes,tool.securitySchemes)
+  assert.equal(tool._meta['openai/profile'],tool.name==='get_profile'?true:undefined)
+ }
  const metadata=await call('/.well-known/oauth-authorization-server')
  assert.equal(metadata.status,200,'authorization server discovery must be available')
  const meta=await metadata.json()
@@ -55,9 +63,11 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  const missingPkce=await call('/oauth/authorize?'+new URLSearchParams({client_id:client,redirect_uri:redirectUri,resource,scope,response_type:'code'}))
  assert.ok(missingPkce.status>=400&&missingPkce.status<500)
  const page=await call('/oauth/authorize?'+params,'GET',undefined,{cookie})
+ assert.equal(page.headers.get('referrer-policy'),'same-origin')
  assert.ok(page.status===200||page.status===303,'GET authorize must present same-origin consent')
  const consent=await call('/oauth/authorize','POST',new URLSearchParams({client_id:client,redirect_uri:redirectUri,resource,scope,code_challenge_method:'S256',code_challenge:challenge(v),response_type:'code',state,seat:'dot1',allow:'yes'}),{'content-type':'application/x-www-form-urlencoded',origin,cookie})
  assert.equal(consent.status,303)
+ assert.equal(consent.headers.get('referrer-policy'),'no-referrer')
  const location=new URL(consent.headers.get('location'))
  assert.equal(location.origin+location.pathname,redirectUri)
  assert.equal(location.searchParams.get('state'),state)
@@ -76,7 +86,11 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  assert.deepEqual(exchanges.map(r=>r.status).sort(),[200,400])
  const token=exchanges.find(response=>response.ok)
  assert.equal(token.status,200)
- const issued=await token.json();assert.ok(issued.access_token&&issued.refresh_token)
+ const replayed=await token.json()
+ assert.equal((await form({grant_type:'refresh_token',client_id:client,refresh_token:replayed.refresh_token,resource})).status,400)
+ const fresh=new URL((await approve()).headers.get('location')).searchParams.get('code')
+ const issued=await (await form({grant_type:'authorization_code',client_id:client,code:fresh,redirect_uri:redirectUri,code_verifier:v,resource})).json()
+ assert.ok(issued.access_token&&issued.refresh_token)
  const mcp=(access,name,args={})=>call('/mcp','POST',JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}),{
   'content-type':'application/json',authorization:'Bearer '+access
  })
@@ -87,6 +101,7 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
   assert.equal(data.error,undefined)
   return JSON.parse(data.result.content[0].text)
  }
+ assert.equal((await mcp(replayed.access_token,'get_profile')).status,401)
  const profile=await payload(await mcp(issued.access_token,'get_profile'))
  assert.deepEqual(profile,{id:'dot1',name:'Dot 1',avatar:'mint',enabled:true})
  assert.ok(Array.isArray(await payload(await mcp(issued.access_token,'list_rooms'))))
@@ -138,6 +153,15 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  const expiring=await mint('dot2','chat.read')
  await db.prepare('UPDATE oauth_tokens SET expires=0 WHERE hash=?').bind(challenge(expiring)).run()
  assert.equal((await mcp(expiring,'get_profile')).status,401)
+ await db.prepare("UPDATE oauth_clients SET created=0").run()
+ await db.prepare("INSERT INTO oauth_clients VALUES('stale',?,'none',NULL,0)").bind(redirectUri).run()
+ await db.prepare("UPDATE oauth_codes SET expires=0").run()
+ const another=await call('/oauth/register','POST',JSON.stringify({redirect_uris:[redirectUri]}),{'content-type':'application/json'})
+ assert.equal(another.status,201)
+ assert.equal(await db.prepare("SELECT 1 FROM oauth_clients WHERE id='stale'").first(),null)
+ assert.equal(await db.prepare("SELECT 1 FROM oauth_tokens WHERE expires=0").first(),null)
+ assert.equal(await db.prepare("SELECT 1 FROM oauth_codes WHERE expires=0").first(),null)
+ assert.equal((await mcp(secondAccess,'get_profile')).status,200)
  const revoked=await mint('dot2','chat.read')
  assert.equal((await call('/oauth/revoke','POST',new URLSearchParams({token:revoked,client_id:client}))).status,200)
  assert.equal((await mcp(revoked,'get_profile')).status,401)
