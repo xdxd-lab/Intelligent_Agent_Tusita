@@ -251,7 +251,7 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
   assert.ok(result.id&&Date.parse(result.refreshBefore)<=Date.now()+3600000)
  }
  const roster=async()=> (await (await instance.dispatchFetch(origin+'/api/seats',{headers:{cookie}})).json()).seats
- assert.ok((await roster()).every(s=>s.subscribed))
+ assert.ok((await roster()).every(s=>s.authorized&&s.subscribed))
  for(const url of ['https://evilopenai.com/','https://openai.com.evil.test','http://events.openai.com/dot1','https://events.openai.com:8443/dot1']){
   assert.equal((await sub(0,url)).error.code,-32602)
  }
@@ -346,6 +346,7 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  status=410
  await ask()
  assert.equal((await roster())[0].subscribed,false)
+ assert.equal((await roster())[0].authorized,true)
  assert.ok((await sub(1,urls[1],true)).result)
  await send('/oauth/revoke',new URLSearchParams({client_id,token:tokens[2]}))
  // A subscription with time left cannot outlive its last usable credential.
@@ -357,7 +358,9 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  assert.equal((await send('/oauth/token',new URLSearchParams({grant_type:'refresh_token',client_id,resource,
    refresh_token:refreshTokens[1]}))).status,400)
  await send('/api/seats',{id:'dot4',revoke:true})
- assert.ok((await roster()).every(s=>!s.subscribed))
+ const finalSeats=await roster()
+ assert.ok(finalSeats.every(s=>!s.subscribed))
+ assert.deepEqual(finalSeats.map(s=>s.authorized),[true,false,false,false])
  await tick()
  assert.equal(await store.prepare('SELECT 1 FROM turn_subscriptions').first(),null)
 })

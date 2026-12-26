@@ -127,7 +127,7 @@ test('only the administrator can manage seats, normalize names and invalidate gr
   const results=await Promise.all([edit({name:'小鹿'}),edit({name:'小鹿'},'dot2')])
   assert.deepEqual(results.map(x=>x.status).sort(),[200,400])
   assert.equal((await edit({name:'小晴',enabled:true,avatar:'pink'})).status,200)
-  assert.deepEqual((await list())[0],{id:'dot1',name:'小晴',enabled:true,avatar:'pink',subscribed:false})
+  assert.deepEqual((await list())[0],{id:'dot1',name:'小晴',enabled:true,avatar:'pink',authorized:false,subscribed:false})
   const generation=()=>sql.prepare("SELECT generation n FROM seats WHERE id='dot1'").get().n
   const first=generation()
   assert.equal((await edit({revoke:true})).status,200)

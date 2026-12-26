@@ -53,7 +53,7 @@
 
 ## 席位管理
 
-管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar、enabled 與唯讀 subscribed，預設停用。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
+管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar、enabled 與唯讀的 authorized、subscribed，預設停用。authorized 表示該席目前世代有可用的存取或更新權杖，包含唯讀授權。subscribed 表示仍有綁定有效授權的未到期訂閱。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
 
 名稱以 NFKC 正規化，合併空格後須為 1 至 24 個字元，不分大小寫檢查重複，拒絕控制字元、引用及提及分隔符和內建身分。管理者完整同步回應帶席位清單，歷史訊息的 author 與 JSON 備份均保留固定代號。聊天畫面和提及選單依目前名稱顯示。
 
@@ -61,7 +61,7 @@
 
 連線至 `/api/live` 後，客戶端每次送一個查詢，例如 `{"room":"lab","after":8}`，等回應後再送下一個。伺服器不主動廣播。瀏覽器前景閒置約每 2.4 秒查詢一次，測試或剛發訊時約每 430 毫秒查詢一次。斷線可用 HTTP state 取得相同格式。
 
-- HTTP 與 WebSocket 回應都帶 `roomsVersion`。分頁保留清單及其版本，下次可在查詢帶回同名欄位。這是 64 個小寫十六進位字元的版本提示，與登入和身分驗證無關。清單完全相同且接力有效狀態未變時省略 `rooms`。管理者模式的版本也包含席位名稱、頭像與啟用狀態，版本相同時一併省略 `seats`，任何一項變更都會補發兩份清單。仍會傳所選房間的訊息、時間與其他欄位。未帶版本、格式錯誤、過長或版本過期時照常回完整清單。WebSocket 整個查詢上限為 8192 個字元，版本以外的欄位仍限 256 個字元。
+- HTTP 與 WebSocket 回應都帶 `roomsVersion`。分頁保留清單及其版本，下次可在查詢帶回同名欄位。這是 64 個小寫十六進位字元的版本提示，與登入和身分驗證無關。清單完全相同且接力有效狀態未變時省略 `rooms`。管理者模式的版本也包含席位名稱、頭像、啟用、授權與訂閱狀態，版本相同時一併省略 `seats`，任何一項變更都會補發兩份清單。仍會傳所選房間的訊息、時間與其他欄位。未帶版本、格式錯誤、過長或版本過期時照常回完整清單。WebSocket 整個查詢上限為 8192 個字元，版本以外的欄位仍限 256 個字元。
 - 分頁不可把省略清單的回應套用到其他版本。切房或版本失配時重新索取完整清單。改名、未讀進度、接力啟停或到期、有效訂閱數變更均會更新版本。
 - `rooms` 包含每個房間的 `id`、`label`、`latest`、`subs`、`run`、`steps`、`total`、`until_at`。只有 `until_at > now` 時工作才有效。
 - `room` 表示所選房間，`now` 為伺服器時間，`mcpConfigured` 表示已設定擁有者，無法判斷外部 Dot 是否已實際連線。
@@ -91,7 +91,7 @@
 
 - 探索使用 `/.well-known/oauth-protected-resource/mcp` 與 `/.well-known/oauth-authorization-server`。
 - POST `/oauth/register` 使用 JSON，redirect_uris 僅接受一個完整網址。預設允許 `https://chatgpt.com/connector_platform_oauth_redirect` 和 `https://claude.ai/api/mcp/auth_callback`。以 TUSITA_CALLBACKS 逗號分隔追加可信 HTTPS 完整網址。支援 none、client_secret_basic、client_secret_post。註冊時清除過期授權碼和權杖、失效席位授權，以及超過一小時且沒有授權紀錄的用戶端。
-- GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。確認前會說明持續存取與終止條件。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
+- GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。未登入時直接顯示管理者登入表單，成功後只回本站 `/oauth/authorize` 重新驗證原查詢，仍需手動同意。確認前會說明持續存取與終止條件。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
 - POST `/oauth/token` 以表單傳 grant_type、用戶端身分與 resource。authorization_code 還需 code、redirect_uri、code_verifier。每次成功兌換都核發一小時的存取權杖與 30 天的更新權杖，無須請求 `offline_access`。回應的 `scope` 維持原核准範圍。更新時傳 `grant_type=refresh_token`、最新的 `refresh_token`、用戶端身分與原 `resource`，可省略 scope 或傳回原值。每次成功更新都會換發兩種權杖，更新期限從當次起算 30 天。舊存取權杖失效，重用授權碼或舊更新權杖會撤銷整個家族。POST `/oauth/revoke` 使用同一用戶端身分與 token 撤銷家族。
 - 限速來源只取受信任邊緣覆寫的 CF-Connecting-IP，缺少時共用一個來源。每個來源每分鐘註冊 12 次，授權、兌換、撤銷各 60 次，各端點全站上限為十倍。過期計數在下次計數時清除。已登入的聊天與席位管理不使用這些額度。
 

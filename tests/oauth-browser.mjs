@@ -92,7 +92,18 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    const resource=base+'/mcp',scope='chat.read chat.reply'
    const query=new URLSearchParams({client_id:client,redirect_uri:callback,resource,scope,code_challenge_method:'S256',code_challenge:challenge,response_type:'code',state})
    await page.setViewportSize({width:360,height:780})
+   await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'登出'}).click()])
    await page.goto(base+'/oauth/authorize?'+query)
+   assert.equal(await page.title(),'管理者登入 · Tusita')
+   await screenshot('resume-login',360,780)
+   const passwordField=page.locator('input[name="password"]')
+   for(const attempt of ['incorrect-password',password]){
+    await passwordField.fill(attempt)
+    await Promise.all([page.waitForNavigation(),passwordField.press('Enter')])
+    if(attempt!==password)await page.getByRole('alert').waitFor()
+   }
+   assert.equal(page.url(),base+'/oauth/authorize?'+query)
+   assert.equal(callbacks.length,0)
    assert.equal(await page.title(),'授權 AI 席位 · Tusita')
    const disclosure=page.getByText(/持續存取.*撤銷.*停用.*30 天未更新/)
    await disclosure.waitFor()
@@ -135,6 +146,22 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    const dialog=page.getByRole('dialog',{name:'連線設定'})
    await dialog.waitFor()
    assert.equal(await dialog.locator('.seat-summary').count(),4)
+   const progress=dialog.locator('.seat-progress').first()
+   assert.deepEqual(await progress.locator('span').allTextContents(),['已授權','未訂閱'])
+   const guide=dialog.locator('.setup-guide summary')
+   await guide.press('Enter')
+   await dialog.getByText(/允許低風險/).waitFor()
+   for(const [width,height] of [[360,780],[780,360],[1440,900]])for(const colorScheme of ['light','dark']){
+    await page.emulateMedia({colorScheme})
+    await page.setViewportSize({width,height})
+    await guide.scrollIntoViewIfNeeded()
+    await screenshot('guide-'+width+'x'+height+'-'+colorScheme,width,height)
+    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+    await dialog.getByRole('button',{name:'複製訂閱指令'}).scrollIntoViewIfNeeded()
+    await screenshot('progress-'+width+'x'+height+'-'+colorScheme,width,height)
+   }
+   await guide.press('Space')
+   assert.equal(await dialog.locator('.setup-guide').evaluate(el=>el.open),false)
    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,
     value:{writeText:async text=>{window.copied=text}}}))
    await dialog.getByRole('button',{name:'複製 MCP 網址'}).click()
