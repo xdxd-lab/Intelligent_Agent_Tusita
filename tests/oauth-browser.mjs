@@ -220,6 +220,17 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    await page.getByText(/使用者已停止對話/).waitFor()
    await screenshot('stopped-360x780',360,780)
 
+   await page.setViewportSize({width:1440,height:900})
+   const panel=page.locator('.desktop-panel')
+   await panel.getByRole('button',{name:'1 輪',exact:true}).click()
+   await panel.getByRole('button',{name:'開始測試',exact:true}).click()
+   const relay=page.locator('.bubble:has(code)')
+   await relay.nth(1).waitFor()
+   assert.deepEqual(await relay.locator('strong.tag.luna, strong.tag.milo').allTextContents(),['@Luna','@Milo'])
+   const codes=await relay.locator('code').allTextContents()
+   assert.match(codes[0],/^\d+$/)
+   assert.deepEqual(codes,[codes[0],codes[0]])
+
    await page.goto(base+'/admin')
    await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'登出'}).click()])
    assert.equal(page.url(),base+'/admin')

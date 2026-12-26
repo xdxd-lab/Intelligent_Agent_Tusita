@@ -23,15 +23,18 @@ function highlight(text:string,key:string){
 
 function body(text:string,key:string,relay:boolean,seats:Space['seats']){
   if(key)return highlight(text,key)
-  if(relay)return text.split(/〔(\d+)〕/g).map((v,i)=>i%2?<code key={i}>{v}</code>:v)
+  function fragment(value:string){
+    if(!relay)return value
+    return value.split(/〔(\d+)〕/g).map((v,i)=>i%2?<code key={i}>{v}</code>:v)
+  }
   const parts:ReactNode[]=[]
   let from=0
   for(const {target,start,end} of mentionSpans(text,seats)){
-    parts.push(text.slice(from,start))
+    parts.push(fragment(text.slice(from,start)))
     parts.push(<strong className={'tag '+target.id.toLowerCase()} key={start}>{text.slice(start,end)}</strong>)
     from=end
   }
-  parts.push(text.slice(from))
+  parts.push(fragment(text.slice(from)))
   return parts
 }
 type RetryProps={m:Msg;online:boolean;refresh:Space['refresh']}
