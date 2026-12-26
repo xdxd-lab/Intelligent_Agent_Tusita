@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tusita": {
+      "command": "${TUSITA_NODE}",
+      "args": ["--disable-warning=ExperimentalWarning", "${TUSITA_BRIDGE}", "serve"]
+    }
+  }
+}

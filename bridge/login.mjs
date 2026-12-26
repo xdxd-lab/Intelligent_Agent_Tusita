@@ -44,7 +44,16 @@ export async function login(address){
         else reject(new Error('你拒絕了這次授權，沒有變更任何設定。'))
       })
     })
-    console.log('請在瀏覽器登入，選擇要給 Claude Code 的席位，再按「確認授權」：\n'+url)
+    console.log(`
+接下來在瀏覽器完成登入。授權頁只會從這裡開啟，聊天室不會跳出。
+1. 用 Tusita 的管理者密碼登入。已登入會略過這一步。
+2. 在「選擇席位」選要給 Claude Code 的那一席，不要選 ChatGPT 正在用的。
+   清單裡沒有的話，先到聊天室的「連線設定」啟用該席，再重新整理授權頁。
+3. 按「確認授權」，然後回到這個視窗。
+
+瀏覽器沒有自動開啟時，請複製這個網址：
+${url}
+`)
     if(process.platform==='darwin'&&!process.env.TUSITA_NO_BROWSER)execFile('open',[url],()=>{})
     const code=await answer
     const base={site,client}

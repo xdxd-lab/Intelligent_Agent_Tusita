@@ -120,10 +120,32 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
     await screenshot('consent-'+label,width,height)
    }
 
+   // A local program must pick a seat. The form still allows refusing without one.
+   const loopback='http://127.0.0.1:49152/callback'
+   const localClient=await (await fetch(base+'/oauth/register',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({redirect_uris:[loopback],token_endpoint_auth_method:'none'})})).json()
+   const localQuery=new URLSearchParams({...Object.fromEntries(query),client_id:localClient.client_id,redirect_uri:loopback})
+   for(const [width,height] of [[360,780],[780,360],[1440,900]]){
+    await page.setViewportSize({width,height})
+    await page.goto(base+'/oauth/authorize?'+localQuery)
+    await screenshot('consent-local-'+width+'x'+height,width,height)
+   }
+   const choice=page.getByLabel('選擇席位')
+   assert.equal(await choice.inputValue(),'')
+   await page.getByRole('button',{name:'確認授權'}).click()
+   assert.equal(await choice.evaluate(el=>el.validity.valueMissing),true)
+   assert.equal(page.url(),base+'/oauth/authorize?'+localQuery)
+   assert.equal(authorizeOrigins.length,0)
+   const refusal=page.waitForRequest(request=>request.url().startsWith(loopback))
+   await page.getByRole('button',{name:'拒絕授權'}).click()
+   assert.equal(new URL((await refusal).url()).searchParams.get('error'),'access_denied')
+   assert.equal(blocked.pop(),loopback)
+   authorizeOrigins.length=0
+
    // Only the local consent form is submitted. Its registered .invalid callback is fulfilled above.
    await page.setViewportSize({width:360,height:780})
    await page.goto(base+'/oauth/authorize?'+query)
-   await page.getByLabel('選擇席位').selectOption('dot1')
+   assert.equal(await page.getByLabel('選擇席位').inputValue(),'dot1')
    await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'確認授權'}).click()])
    assert.equal(callbacks.length,1)
    const [callbackUrl]=callbacks

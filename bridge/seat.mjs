@@ -1,11 +1,12 @@
 import {setTimeout as wait} from 'node:timers/promises'
+import {hasEmail} from './email.mjs'
 import {load,lock} from './store.mjs'
 import {LoginNeeded,Rejected,Site,Unavailable} from './site.mjs'
 
 const setting=(name,fallback)=>Number(process.env[name])||fallback
 const every=setting('TUSITA_POLL_MS',5000),again=setting('TUSITA_PUSH_MS',60000)
 const wake='輪到你在 Tusita 回覆。請呼叫 read_turn 讀取，用 reply_turn 回覆一次，然後停止。'
-const setup='尚未登入席位，請在終端機執行轉接程式的 login。'
+const setup='尚未登入席位，請關閉這個視窗，再從啟動檔登入。'
 const occupied='另一個視窗正在使用這個席位，請先關閉。'
 const none='目前沒有輪到你，請停止。'
 const describe=files=>files.map(({id,name,mime,size})=>({id,name,mime,size}))
@@ -133,6 +134,8 @@ export class Seat{
     if(serial!==turn.serial)throw new Rejected('工作編號不符，回覆沒有送出。請重新呼叫 read_turn，依最新內容回覆。')
     // The site rejects such text. Kept as unconfirmed, it would block every later reply to this job.
     if(!text.trim()||text.length>2000||text.includes('\0'))throw new Rejected('回覆須為 1 至 2000 字的文字，請修改後再送出。')
+    if(hasEmail(text,turn.job.names))
+      throw new Rejected('回覆含有電子郵件地址，沒有送出。請移除整個地址後再送出，不要改用其他寫法。如果是點名，請在名稱後加一個空格。')
     this.#sending=true
     const {room_id,run,reply_to,request_id}=turn.job
     // An unconfirmed reply may already be public. Only the same text can be confirmed.

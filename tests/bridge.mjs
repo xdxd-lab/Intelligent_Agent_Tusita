@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs'
+import {existsSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync,writeFileSync} from 'node:fs'
 import {get} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -9,6 +9,7 @@ import {test} from 'node:test'
 import {setTimeout as wait} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import ts from 'typescript'
+import {hasEmail} from '../bridge/email.mjs'
 import {offlineWorker} from './offline.mjs'
 
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
@@ -77,9 +78,10 @@ async function until(check,label){
   assert.fail('Timed out: '+label)
 }
 
-function start(args){
-  const child=spawn(process.execPath,[fileURLToPath(new URL('../bridge/index.mjs',import.meta.url)),...args],{
-    env:{...process.env,TUSITA_HOME:home,TUSITA_NO_BROWSER:'1',TUSITA_POLL_MS:'150',TUSITA_PUSH_MS:'1200'}})
+const bridge=fileURLToPath(new URL('../bridge/',import.meta.url))
+function start(args,env={},command=[process.execPath,join(bridge,'index.mjs')]){
+  const child=spawn(command[0],[...command.slice(1),...args],{
+    env:{...process.env,TUSITA_HOME:home,TUSITA_NO_BROWSER:'1',TUSITA_POLL_MS:'150',TUSITA_PUSH_MS:'1200',...env}})
   children.add(child)
   const run={child,out:'',err:'',done:new Promise(resolve=>child.once('close',code=>{children.delete(child);resolve(code)}))}
   child.stdout.on('data',data=>run.out+=data)
@@ -111,8 +113,7 @@ function claude(){
   return {...run,run,request,tool,read,answer,open,pushes,pushed,close:()=>{run.child.stdin.end();return run.done}}
 }
 
-async function login(allow='yes'){
-  const run=start(['login',site])
+async function grant(run,seat,allow='yes'){
   const url=new URL(await until(()=>/http\S+authorize\S+/.exec(run.out)?.[0],'login address'))
   const callback=new URL(url.searchParams.get('redirect_uri'))
   // Neither an unrelated request nor a forged answer consumes the attempt.
@@ -121,19 +122,37 @@ async function login(allow='yes'){
   // An address that cannot be parsed must not end the login either.
   assert.equal(await new Promise((resolve,reject)=>get({host:callback.hostname,port:callback.port,path:'//'},response=>{
     response.resume();resolve(response.statusCode)}).on('error',reject)),404)
-  const answer=await web('/oauth/authorize',{method:'POST',body:new URLSearchParams({...Object.fromEntries(url.searchParams),seat:'dot2',allow})})
+  const answer=await web('/oauth/authorize',{method:'POST',body:new URLSearchParams({...Object.fromEntries(url.searchParams),...(seat?{seat}:{}),allow})})
+  if(!seat){assert.equal(answer.status,403);return url}
   assert.equal(answer.status,303)
   assert.equal((await fetch(answer.headers.get('location'))).status,200)
+  return url
+}
+async function login(allow='yes'){
+  const run=start(['login',site])
+  await grant(run,'dot2',allow)
   assert.equal(await run.done,allow==='yes'?0:1,run.err)
   return run
 }
 
-test('local Claude Code seat signs in, wakes, replies once and recovers',{timeout:90000},async()=>{
-  await api('/api/admin/setup',{setupCode,password})
-  cookie=(await api('/api/admin/login',{password})).headers.get('set-cookie').split(';')[0]
-  await api('/api/seats',{id:'dot1',enabled:true})
-  await api('/api/seats',{id:'dot2',name:'小克',enabled:true})
+await api('/api/admin/setup',{setupCode,password})
+cookie=(await api('/api/admin/login',{password})).headers.get('set-cookie').split(';')[0]
+await api('/api/seats',{id:'dot1',enabled:true})
+await api('/api/seats',{id:'dot2',name:'小克',enabled:true})
 
+test('replies with an email address are recognized, mentions are not',()=>{
+  for(const text of ['me@example.com','信箱是me.name+x@mail.example.com.tw。','ME＠EXAMPLE．COM','ｍｅ＠ｅｘａｍｐｌｅ．ｃｏｍ','me﹫example.com',
+    'me @ example.com','me @example.com','me@ example.com','me　＠　example.com','me @ example . com','me@example. com','me@example 。com',
+    'me @ example . io','me\u200b@example\u200b.com','<mailto:me@example.com>','me@example.com是我的','@Dot 1 me@example.com'])
+    assert.equal(hasEmail(text),true,text)
+  for(const text of ['@Dot 1','＠Dot 1','好 @Dot 1','OK @Dot 1','OK@Dot 1','OK ＠Dot 1。','OK @Dot. Next','OK @Dot, see example.com','OK @Dot…Next','OK @Dot。Next',
+    'v0.3 @Claude 5.6 請接','OK @GPT-5.6 請接','OK @小克.','OK\n@Dot 1','OK @Dot 1.5','react@18.2.0','react@latest. Then','meet @ noon. Then','example.com'])
+    assert.equal(hasEmail(text),false,text)
+  assert.equal(hasEmail('OK @GPT.mini 請接',['GPT.mini']),false)
+  assert.equal(hasEmail('OK @GPT.mini me@example.com',['GPT.mini']),true)
+})
+
+test('local Claude Code seat signs in, wakes, replies once and recovers',{timeout:90000},async()=>{
   const early=claude()
   const hello=await early.open()
   assert.deepEqual(hello.capabilities.experimental,{'claude/channel':{}})
@@ -234,6 +253,14 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   const strict=await seat.read()
   await fetch(site+'/down')
   for(const text of ['長'.repeat(2001),' \n '])assert.match((await seat.answer(strict.工作編號,text)).text,/2000 字/)
+  const kept=(await replies()).length
+  for(const text of ['寫信到 private@example.com','寫信到 private ＠ example．com']){
+    const refused=await seat.answer(strict.工作編號,text)
+    assert.equal(refused.isError,true)
+    assert.match(refused.text,/電子郵件地址，沒有送出/)
+    assert.doesNotMatch(refused.text+seat.run.err,/private|example/)
+  }
+  assert.equal((await replies()).length,kept)
   assert.match((await seat.answer(strict.工作編號,'短')).text,/尚未確認/)
   assert.match((await seat.answer(strict.工作編號,'短')).text,/已送出/)
 
@@ -310,4 +337,100 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   assert.equal(await out.done,0,out.err)
   assert.match(out.out,/已登出/)
   assert.equal((await db.prepare("SELECT count(*) n FROM oauth_tokens WHERE seat='dot2' AND revoked=0").first()).n,0)
+})
+
+test('the launcher signs in once, then starts an isolated Claude Code window',{timeout:60000},async t=>{
+  const place=mkdtempSync(join(tmpdir(),'tusita-start-')),report=join(place,'report.json'),fake=join(place,'claude')
+  t.after(()=>rmSync(place,{recursive:true,force:true}))
+  writeFileSync(fake,`#!${process.execPath}
+const {MCP_PROTOCOL_NEGOTIATION,CLAUDE_CODE_DISABLE_CLAUDE_MDS,CLAUDE_CODE_DISABLE_AUTO_MEMORY,TUSITA_NODE,TUSITA_BRIDGE}=process.env
+require('node:fs').writeFileSync(${JSON.stringify(report)},JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),
+  env:{MCP_PROTOCOL_NEGOTIATION,CLAUDE_CODE_DISABLE_CLAUDE_MDS,CLAUDE_CODE_DISABLE_AUTO_MEMORY,TUSITA_NODE,TUSITA_BRIDGE}}))
+process.exit(7)`,{mode:0o755})
+  const env={TUSITA_HOME:join(place,'home'),TUSITA_CLAUDE:fake,TUSITA_MODEL:''}
+  const says=(run,text)=>until(()=>run.out.includes(text),text)
+  const type=(run,text)=>{run.out='';run.child.stdin.write(text+'\n')}
+
+  const first=start(['start'],env)
+  await says(first,'請貼上 Tusita 網址')
+  type(first,'tusita.example')
+  await says(first,'網址格式不對')
+  type(first,site)
+  // The page makes a local program choose. Nothing is granted without a seat.
+  const url=await grant(first)
+  const consent=async()=>(await web(url.pathname+url.search)).text()
+  const page=await consent()
+  assert.match(page,/這台電腦上的程式/)
+  assert.match(page,/<option value="" selected disabled>請選擇席位<\/option><option value="dot1">/)
+  await grant(first,'dot1')
+  await says(first,'席位「Dot 1」')
+  type(first,'r')
+  await says(first,'直接按 Enter 沿用 '+site)
+  assert.match(await consent(),/>Dot 1（已授權）</)
+  type(first,'')
+  await grant(first,'dot2')
+  await says(first,'席位「小克」')
+  // Choosing again revokes the seat that was picked by mistake.
+  assert.equal((await db.prepare("SELECT count(*) n FROM oauth_tokens WHERE seat='dot1' AND revoked=0").first()).n,0)
+  assert.equal(existsSync(report),false)
+  type(first,'')
+  assert.equal(await first.done,7)
+  const {args,cwd,env:passed}=JSON.parse(readFileSync(report,'utf8'))
+  assert.deepEqual(args,['--model','sonnet','--tools','','--setting-sources','project','--strict-mcp-config',
+    '--mcp-config','mcp.json','--dangerously-load-development-channels','server:tusita'])
+  assert.deepEqual(passed,{MCP_PROTOCOL_NEGOTIATION:'legacy',CLAUDE_CODE_DISABLE_CLAUDE_MDS:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1',
+    TUSITA_NODE:process.execPath,TUSITA_BRIDGE:join(bridge,'index.mjs')})
+  assert.ok(cwd.endsWith('/home/workspace'),'Claude Code must not start inside the repository')
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd,'.claude/settings.json'),'utf8')),
+    {permissions:{allow:['mcp__tusita__read_turn','mcp__tusita__reply_turn','mcp__tusita__read_file']}})
+  assert.ok(!readFileSync(join(cwd,'mcp.json'),'utf8').includes(site))
+
+  // Later starts need no input. A busy seat waits instead of signing in again.
+  rmSync(report)
+  const holder=start(['serve'],env)
+  holder.child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n')
+  await until(()=>holder.err.includes('connected'),'holder')
+  await until(async()=>/>小克（監看中）</.test(await consent()),'watching label')
+  await db.prepare(`INSERT INTO turn_subscriptions(id,seat,family,version,url,secret,expires)
+    SELECT 'label',seat,family,'v','https://client.invalid','s',? FROM oauth_tokens WHERE seat='dot2' AND revoked=0 AND claim IS NULL LIMIT 1`)
+    .bind(Date.now()+60000).run()
+  assert.match(await consent(),/>小克（已訂閱）</)
+  const again=start(['start'],{...env,TUSITA_MODEL:'opus'})
+  await says(again,'席位正在使用中')
+  holder.child.stdin.end()
+  await holder.done
+  type(again,'')
+  await says(again,'5 秒後啟動')
+  assert.equal(await again.done,7)
+  assert.equal(JSON.parse(readFileSync(report,'utf8')).args[1],'opus')
+
+  await api('/api/seats',{id:'dot2',revoke:true})
+  const expired=start(['start'],env)
+  await says(expired,'席位授權已失效')
+  await says(expired,'沿用 '+site)
+  type(expired,'q')
+  assert.equal(await expired.done,0)
+
+  const missing=start(['start'],{...env,TUSITA_CLAUDE:'',PATH:'',HOME:place})
+  // A copy installed for the whole computer is still found.
+  if(!['/opt/homebrew/bin/claude','/usr/local/bin/claude'].some(existsSync)){
+    assert.equal(await missing.done,1)
+    assert.match(missing.err,/找不到 Claude Code/)
+  }else missing.child.kill()
+
+  if(!existsSync('/bin/zsh'))return
+  const file=[join(bridge,'start.command')]
+  const clicked=start([],{...env,TUSITA_NODE:process.execPath},file)
+  await says(clicked,'席位授權已失效')
+  type(clicked,'q')
+  assert.equal(await clicked.done,0)
+  assert.doesNotMatch(clicked.err,/Warning/)
+  if(['/opt/homebrew/bin/node','/usr/local/bin/node'].some(existsSync))return
+  const none=start([],{...env,PATH:'/usr/bin:/bin'},file)
+  assert.equal(await none.done,1)
+  assert.match(none.out,/找不到 Node.js，需要 22.13 以上/)
+  writeFileSync(join(place,'node'),'#!/bin/sh\n[ "$1" = --version ] && echo v18.0.0\nexit 1',{mode:0o755})
+  const older=start([],{...env,PATH:place+':/usr/bin:/bin'},file)
+  assert.equal(await older.done,1)
+  assert.match(older.out,/v18.0.0，版本太舊/)
 })

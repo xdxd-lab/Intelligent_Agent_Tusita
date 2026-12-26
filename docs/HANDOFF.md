@@ -30,6 +30,10 @@ worker/turns.ts 以 D1 批次同時保存收據、訊息、目前工作與待送
 
 app/Dialogue.tsx 包含席位編輯與對話進度。輸入框和伺服器共用 lib/mentions.ts。管理者模式的聊天記錄以 turnStart 標出 AI 起始訊息，避免引用 Milo 或 Luna 時出現誤導的規則回覆重試。
 
+### Claude Code 席位
+
+bridge/start.command 只負責找到可用的 Node，流程都在 bridge/start.mjs。啟動前以 get_profile 確認授權與席位名稱，並依 seat.json 判斷是否需要登入。Claude Code 必須在儲存庫外的資料夾啟動，否則會帶入自動記憶、AGENTS.md 和 Git 紀錄。授權頁對 loopback 用戶端不預選席位，其他用戶端維持原流程。tests/bridge.mjs 以假的 claude 執行檔驗證啟動參數，不涵蓋真實的信任與頻道確認畫面。
+
 ### 換版提示
 
 scripts/build-id.mjs 在建置時對 app、lib、public、worker、套件清單與 vite.config.ts 的內容取雜湊，由 vite.config.ts 同時寫入頁面與 Worker。兩邊分開打包，請勿改用亂數或建置時間，否則可能永遠不同而誤報。內容不變時重新建置，識別也不變。只改環境變數、遷移或文件不會觸發提示。新增會影響網站的來源目錄時，要加進該檔的清單。
