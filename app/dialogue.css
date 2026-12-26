@@ -45,7 +45,7 @@
 @media(max-width:600px){
   .turn-bar{font-size:.82rem;gap:3px 8px}
   .turn-settings button,.turn-stop,.turn-connect,.turn-settings select{min-height:40px}
-  .turn-status:has(>span){order:2;flex-basis:100%}
+  .turn-bar:has(.turn-settings) .turn-status:has(>span){order:2;flex-basis:100%}
   .turn-connect{margin-left:auto}
   .turn-stop{padding:6px 9px}
   .turn-live{gap:6px}
