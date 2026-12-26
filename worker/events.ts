@@ -164,6 +164,7 @@ export async function drain(env:Cloudflare.Env,message?:number){
   if(!message){
     await expireTurns(db,now)
     await db.batch([
+      db.prepare('DELETE FROM attachments WHERE message IS NULL AND created<=?').bind(now-24*hour),
       db.prepare('DELETE FROM turn_verifications WHERE expires<=?').bind(now),
       db.prepare('DELETE FROM turn_outbox WHERE attempts>=3 AND due<=?').bind(now),
       db.prepare('DELETE FROM turn_subscriptions AS s WHERE expires<=? OR NOT '+activeSubscription).bind(now,now),

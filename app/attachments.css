@@ -1,0 +1,34 @@
+.file-tray{display:flex;gap:8px;overflow-x:auto;overscroll-behavior:contain;padding:4px 2px 8px}
+.file-chip,.file-card a,.file-view a{display:flex;align-items:center;gap:9px;color:var(--ink);text-decoration:none}
+.file-chip{flex:none;width:min(235px,95%);background:var(--tint);border:1px solid var(--edge);border-radius:14px;padding:6px 5px 6px 12px}
+.file-chip>div,.file-card span{min-width:0;flex:1}
+.file-chip svg,.file-card svg{flex:none}
+.file-chip b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem}
+.file-chip small,.file-card small{display:block;color:var(--muted);font-size:.78rem;line-height:1.5}
+.file-chip.failed{border-color:var(--red);width:min(310px,100%)}
+.file-chip.failed small{color:var(--red)}
+.file-chip .icon{width:32px;height:34px}
+.file-list{display:grid;gap:8px;max-width:100%;white-space:normal}
+.bubble span:not(:empty)+.file-list{margin-top:8px}
+.file-card{width:248px;max-width:100%;min-width:0;background:var(--input);border:1px solid var(--edge);border-radius:13px;overflow:hidden}
+.file-card a{font-size:.87rem;line-height:1.4;padding:10px 12px;overflow-wrap:anywhere}
+.file-card a:hover,.file-view a:hover{background:var(--hover)}
+.file-card :focus-visible{outline-offset:-3px}
+.file-thumb{display:block;width:100%;background:var(--tint)}
+.file-thumb img{display:block;width:100%;height:144px;object-fit:contain}
+.dialog.file-view{width:min(960px,calc(100vw - 24px))}
+.file-view img{display:block;margin:auto;max-width:100%;max-height:calc(100dvh - 175px);object-fit:contain}
+.file-view a{justify-content:center;padding:12px;color:var(--link);overflow-wrap:anywhere}
+.file-view svg{flex:none}
+@media(max-width:520px){
+  .file-card{width:min(220px,52vw)}
+  .file-tray:has(.file-chip:nth-child(2)) .file-chip:not(.failed){width:calc(50% - 4px);gap:3px;padding-inline:8px 3px}
+  .file-tray:has(.file-chip:nth-child(2)) .file-chip:not(.failed)>svg{display:none}
+  .file-thumb img{height:115px}
+  .compose-bar:has(input[type=file]) .icon{width:35px}
+}
+@media(max-height:500px){
+  .write-area:has(.file-tray) .quick:not(.open),.write-area:has(.file-tray) .result-link{display:none}
+  .file-tray{padding-block:1px 3px}
+  .file-chip{padding-block:2px}
+}

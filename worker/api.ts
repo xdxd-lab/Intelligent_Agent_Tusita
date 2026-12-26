@@ -1,3 +1,4 @@
+import {adminAccess,attachmentApi,fileIds,messageBody,publish} from './attachments.ts'
 import {drain} from './events.ts'
 import {namedSeats} from '../lib/mentions.ts'
 import {startTurn,stopTurn,busy,idleRoom,expireTurns} from './turns.ts'
@@ -69,7 +70,7 @@ async function createRoom(db:D1Database, label:string) {
 
 type Background = Pick<ExecutionContext, 'waitUntil'>
 
-async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string, enabled?:Cloudflare.Env) {
+async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string, enabled?:Cloudflare.Env,session?:string) {
   await init(db)
   if (path === '/api/rooms') return createRoom(db, clean(data.label, 24))
   if (!await db.prepare('SELECT 1 FROM rooms WHERE id=?').bind(id).first()) {
@@ -77,19 +78,24 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
   }
   if(enabled&&path==='/api/dialogue/stop')return json(await stopTurn(db,id,cursor(data.run,1)))
   if (path === '/api/send') {
+    const ids=enabled?fileIds(data.attachments):undefined
     if(enabled){
       const event='user:'+clean(data.key,80)
       const prior=await db.prepare('SELECT total FROM turn_receipts WHERE event=?').bind(event).first<{total:number}>()
-      const text=clean(data.text)
+      const text=messageBody(data.text,ids??[])
       const limit=data.dialogueLimit
       if(limit!==undefined&&![3,6,10,20].some(n=>n===limit))throw new InputError('請選擇有效的對話則數')
       if(prior||limit!==undefined||namedSeats(text,await seats(db)).some(s=>s.enabled)){
-        const {message,duplicate}=await startTurn(db,id,text,event,typeof limit==='number'?limit:1)
+        const {message,duplicate}=await startTurn(db,id,text,event,typeof limit==='number'?limit:1,ids,session)
         if(!duplicate)ctx.waitUntil(drain(enabled,message.id))
         return json({id:message.id,duplicate})
       }
     }
-    const {message, duplicate, needsReply} = await sendOnce(db, id, 'you', data.text, 'user:'+clean(data.key, 80))
+    const insert=ids?.length&&session
+      ? (db:D1Database,room:string,author:string,body:string,event:string)=>publish(db,room,author,body,event,ids,
+        adminAccess(session))
+      : undefined
+    const {message, duplicate, needsReply} = await sendOnce(db,id,'you',data.text,'user:'+clean(data.key,80),insert,ids)
     if (!duplicate) ctx.waitUntil(notify(db, message, owner))
     if (needsReply) ctx.waitUntil(reply(db, message))
     return json({id:message.id, duplicate})
@@ -129,7 +135,9 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   }
   const credentials = enabled && ['/api/admin/setup','/api/admin/login','/api/admin/logout'].includes(path)
   const managing = enabled && path === '/api/seats'
-  const method = enabled&&path==='/api/dialogue/stop'?'POST':managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
+  const upload=enabled&&path==='/api/attachments'
+  const download=enabled&&path.match(/^\/api\/attachments\/([a-f0-9-]{36})$/)
+  const method = upload?'POST':download?(request.method==='DELETE'?'DELETE':'GET'):enabled&&path==='/api/dialogue/stop'?'POST':managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
   if (!method) return json({error:'找不到服務'}, 404)
   if (request.method !== method) return json({error:'請求方法錯誤'}, 405, {Allow:method})
   const source = request.headers.get('origin')
@@ -139,7 +147,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   let session:string|undefined
   // Host checks keep a fresh checkout local. They do not authenticate a public caller.
   // A hosted install also needs a trusted reverse proxy that overwrites the identity header.
-  if (enabled && path !== '/mcp' && (method === 'POST' || path === '/api/live') && source !== origin) return denied(403)
+  if (enabled && path !== '/mcp' && (method === 'POST' || method==='DELETE' || path === '/api/live') && source !== origin) return denied(403)
   if (!enabled && path !== '/mcp' && path !== '/api/ping') {
     if (owner) {
       if (request.headers.get('oai-authenticated-user-id') !== owner) return json({error:'需要網站擁有者身分'}, 403)
@@ -154,13 +162,14 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
       session = await sessionKey(request,db)
       if (!session) return denied()
     }
+    if (session&&(upload||download)) return await attachmentApi(db,request,session,download?download[1]:undefined)
     if (managing) return await manageSeats(request,db)
     if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {
-      const data = await readObject(request)
+      const data = await readObject(request,enabled&&path==='/mcp'?724000:24000)
       if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined,ctx)
       const id = roomId(data.room === undefined ? params.get('room') ?? 'lobby' : data.room)
-      return await write(db, ctx, path, data, id, owner, enabled?env:undefined)
+      return await write(db, ctx, path, data, id, owner, enabled?env:undefined,session)
     }
     const id = roomId(params.get('room') ?? 'lobby')
     if (path === '/api/state') {

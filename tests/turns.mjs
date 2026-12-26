@@ -7,7 +7,7 @@ import {startTurn,answerTurn,stopTurn,currentTurn,inbox} from '../worker/turns.t
 
 async function fixture(t){
  const {db,sql}=roomDB(t)
- for(const name of ['0001_seats','0002_dialogue'])sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
+ for(const name of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments'])sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
  await init(db)
  sql.exec('UPDATE seats SET enabled=1')
  const room='lobby'
@@ -88,15 +88,20 @@ for(const [change,reason] of [["UPDATE seats SET enabled=0 WHERE id='dot1'",/停
 }
 
 test('a failed queue write rolls back the message, receipt and handoff',async t=>{
- const {db,sql,start,answer,state}=await fixture(t)
+ const {db,sql,start,state}=await fixture(t)
  const run=await start()
+ const file=crypto.randomUUID()
+ sql.prepare("INSERT INTO attachments(id,owner,name,mime,size,created) VALUES(?,'dot1','a.txt','text/plain',1,0)").run(file)
+ const submit=()=>answerTurn(db,'lobby','dot1','@Dot 2','again',run,run,{sql:'1',args:[]},[file])
  sql.exec(`INSERT INTO turn_subscriptions VALUES('s','dot2','family','v','mock','mock',NULL,NULL,9000000000000);
  CREATE TRIGGER fail_queue BEFORE INSERT ON turn_outbox BEGIN SELECT RAISE(ABORT,'queue failure'); END;`)
- await assert.rejects(answer('dot1',run,run,'@Dot 2','again'),/queue failure/)
+ await assert.rejects(submit(),/queue failure/)
+ assert.equal(sql.prepare('SELECT message FROM attachments').get().message,null)
  assert.equal((await state()).steps,0)
  for(const table of ['messages','turn_receipts'])assert.equal(sql.prepare("SELECT count(*) n FROM "+table+" WHERE event='again'").get().n,0)
  sql.exec('DROP TRIGGER fail_queue')
- await answer('dot1',run,run,'@Dot 2','again')
+ const saved=await submit()
+ assert.equal(sql.prepare('SELECT message FROM attachments').get().message,saved.message.id)
  assert.equal(sql.prepare('SELECT count(*) n FROM turn_outbox').get().n,1)
  await stopTurn(db,'lobby',run)
  assert.equal(sql.prepare('SELECT count(*) n FROM turn_outbox').get().n,0)
@@ -129,4 +134,13 @@ test('racing rename reparses the current roster once',async t=>{
  await start('@Dot 1 @Dot 2')
  assert.equal((await state()).seat,'dot2')
  assert.equal(calls,2)
+})
+
+test('expired session cannot bind files or start a dialogue',async t=>{
+ const {db,sql}=await fixture(t)
+ const id=crypto.randomUUID()
+ sql.prepare("INSERT INTO attachments(id,owner,name,mime,size,created) VALUES(?,'you','a.txt','text/plain',1,0)").run(id)
+ await assert.rejects(startTurn(db,'lobby','@Dot1','expired',3,[id],'expired'),{status:401})
+ assert.equal(sql.prepare('SELECT message FROM attachments').get().message,null)
+ assert.equal(sql.prepare("SELECT 1 FROM messages WHERE event='expired'").get(),undefined)
 })

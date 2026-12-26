@@ -231,10 +231,11 @@ export function ExportRoom({space,notify,close}:{space:Space;notify:Notifier;clo
   }
   return <>
     <p className="dialog-lead">下載「{space.selected?.label}」的全部對話，包含發訊者與時間。檔案可能含有私人訊息，請妥善保管。</p>
+    {!!space.seats.length&&<p className="dialog-lead">JSON 只含附件資訊，檔案請從訊息中另外下載。</p>}
     <div className="export-options">
       {(['json','txt'] as const).map(key=><button type="button" disabled={busy} aria-pressed={format===key} key={key} onClick={()=>setFormat(key)}>
         <span className="tool-tile">{key==='json'?<FileJson/>:<Text/>}</span>
-        <span><b>{key==='json'?'JSON 資料檔':'純文字檔'}</b><small>{key==='json'?'完整資料，適合備份或匯入其他工具':'適合閱讀、搜尋與列印'}</small></span>
+        <span><b>{key==='json'?'JSON 資料檔':'純文字檔'}</b><small>{key==='json'?(space.seats.length?'訊息資料，適合備份或匯入其他工具':'完整資料，適合備份或匯入其他工具'):'適合閱讀、搜尋與列印'}</small></span>
         {format===key&&<CircleCheck size={19}/>}
       </button>)}
     </div>

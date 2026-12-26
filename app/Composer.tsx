@@ -1,3 +1,4 @@
+import {useUploads} from './Attachments'
 import {mentionPattern} from './seatNames'
 import {TurnBar} from './Dialogue'
 import { mentionsDot,namedSeats } from '../lib/mentions'
@@ -24,9 +25,6 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
   const [limits,setLimits]=useState<Record<string,number>>({})
   const limit=limits[id]??0
   const [drafts,setDrafts]=useState<Record<string,Draft>>({})
-  // Only propagate a changed set of room IDs, never the content of drafts.
-  const draftIds=Object.keys(drafts).filter(key=>drafts[key].quote||drafts[key].text.trim()).join(',')
-  useEffect(()=>onDrafts(draftIds?draftIds.split(','):[]),[draftIds,onDrafts])
   const [popup,setPopup]=useState<'emoji'|'mention'|'auto'|'quick'|null>(null)
   const [cursor,setCursor]=useState(0)
   const [choose,setChoose]=useState(0)
@@ -43,6 +41,14 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
   const dm=bots.includes(id)
   const text=drafts[id]?.text||''
   const busy=sending[id]||false
+  const filesEnabled=!!space.seats.length
+  const uploads=useUploads(id,filesEnabled,busy,notify,()=>{
+    setDrafts(all=>({...all,[id]:{text,key:'',quote:all[id]?.quote}}))
+    setErrors(prev=>({...prev,[id]:undefined}))
+    setPopup(null)
+  })
+  const draftIds=Array.from(new Set([...uploads.rooms,...Object.keys(drafts).filter(key=>drafts[key].quote||drafts[key].text.trim())])).join(',')
+  useEffect(()=>onDrafts(draftIds?draftIds.split(','):[]),[draftIds,onDrafts])
   const online=isOnline(space.transport)
   const quote=drafts[id]?.quote
   const length=withQuote(text,quote).length
@@ -56,7 +62,7 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
   const first=enabled.find(s=>s.id===firstId)
   const needsSeat=!!limit&&!first&&!space.dialogue?.seat
   const conflict=!!first&&(!!space.dialogue?.seat||space.running)&&!problem?.retry
-  const cannotSend=conflict||needsSeat||tooLong||!text.trim()||!space.loaded||!online||busy
+  const cannotSend=conflict||needsSeat||tooLong||uploads.pending||(!text.trim()&&!uploads.ids.length)||!space.loaded||!online||busy
   const who=[...(space.seats.length?bots:builtins),...enabled.map(s=>s.id)]
   const label=(id:string)=>enabled.find(s=>s.id===id)?.name||names[id]
   const fits=(b:string,part:string)=>label(b).toLowerCase().startsWith(part.toLowerCase())||
@@ -160,7 +166,8 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
     setPopup(null)
     const key=drafts[id]?.key||crypto.randomUUID()
     try{
-      await api('send',{room:id,text:withQuote(text.trim(),quote),key,...(limit&&first?{dialogueLimit:limit}:{})})
+      await api('send',{room:id,text:withQuote(text.trim(),quote),key,...(uploads.ids.length?{attachments:uploads.ids}:{}),...(limit&&first?{dialogueLimit:limit}:{})})
+      uploads.clear()
       setLimits(all=>({...all,[id]:0}))
       setDrafts(prev=>({...prev,[id]:{text:'',key:''}}))
       if(current.current===id){
@@ -209,7 +216,19 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
       void send()
     }
   }
-  return <footer className="write-area" ref={root} onBlur={e=>{
+  return <footer className="write-area" ref={root}
+    onDragOver={e=>{if(filesEnabled&&e.dataTransfer.types.includes('Files'))e.preventDefault()}}
+    onDrop={e=>{
+      if(!filesEnabled||!e.dataTransfer.files.length)return
+      e.preventDefault()
+      uploads.add(Array.from(e.dataTransfer.files))
+    }}
+    onPaste={e=>{
+      if(!filesEnabled)return
+      const images=Array.from(e.clipboardData.files).filter(f=>f.type.startsWith('image/'))
+      if(images.length){e.preventDefault();uploads.add(images)}
+    }}
+    onBlur={e=>{
       if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setPopup(null)
     }}>
     {notice&&<Toast notice={notice}/>}
@@ -235,6 +254,7 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
     {tooLong&&<div role="alert" className="write-error"><CircleAlert size={15}/>上限 2,000，請刪減 {length-2000} 個字元。</div>}
     {problem&&<div role="alert" className="write-error"><CircleAlert size={15}/><span>{problem.message}</span>{problem.retry&&<button disabled={busy||!online} onClick={send}>重試</button>}</div>}
     {blocked&&!problem&&!tooLong&&<div className="dot-warning"><Plug size={15}/>Dot 尚未訂閱，訊息只會留在房間。<button onClick={connect}>連接</button></div>}
+    {uploads.tray}
     <div className={'compose'+(problem||tooLong?' fault':'')}>
       {quote&&<div className="draft-quote">
         <Quote size={16}/><div><b>引用 {space.seats.find(s=>s.id===quote.author)?.name||quote.author}</b><span>{quote.excerpt}</span></div>
@@ -262,6 +282,7 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
       <div className="compose-bar">
         <IconButton className="quick-toggle" ref={quickTrigger} label="快速測試" aria-expanded={popup==='quick'} aria-controls="quick-menu"
           onClick={()=>setPopup(popup==='quick'?null:'quick')}><Zap/></IconButton>
+        {uploads.button}
         <IconButton label="提及 Bot" aria-expanded={popup==='mention'||popup==='auto'} disabled={busy}
           aria-haspopup="listbox" onClick={()=>{setChoose(0);setPopup(mentioning?null:'mention')}}><AtSign/></IconButton>
         <IconButton ref={emojiTrigger} label="表情符號" aria-expanded={popup==='emoji'} disabled={busy}

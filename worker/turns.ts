@@ -1,5 +1,6 @@
 import {namedSeats} from '../lib/mentions.ts'
-import {clean,InputError} from './input.ts'
+import {adminAccess,binding,claimed,matchFiles,messageBody,metadataFor} from './attachments.ts'
+import {InputError} from './input.ts'
 import {seats,type Seat} from './seats.ts'
 import type {Msg} from './core.ts'
 
@@ -39,7 +40,9 @@ export async function inbox(db:D1Database,id:string){
     q.body question,p.body previous,p.author author FROM dialogues d
     JOIN messages q ON q.id=d.run JOIN messages p ON p.id=d.last WHERE d.seat=? ORDER BY d.run`)
     .bind(id).all<{run:number;reply_to:number;author:string}>()
-  return rows.results.map(row=>({...row,names,author:roster.find(s=>s.id===row.author)?.name??row.author,
+  const files=await metadataFor(db,rows.results.flatMap(row=>[row.run,row.reply_to]))
+  return rows.results.map(row=>({...row,names,attachments:files.get(row.reply_to)??[],
+    question_attachments:files.get(row.run)??[],author:roster.find(s=>s.id===row.author)?.name??row.author,
     request_id:'reply:'+row.run+':'+row.reply_to}))
 }
 
@@ -56,17 +59,17 @@ function handoff(body:string,roster:Seat[],author:string){
 
 type Guard={sql:string;args:(string|number)[]}
 type Answer={author:string;run:number;last:number;guard:Guard}
-export function answerTurn(db:D1Database,room:string,author:string,text:unknown,event:string,run:number,last:number,guard:Guard){
-  return writeTurn(db,room,text,event,null,{author,run,last,guard})
+export function answerTurn(db:D1Database,room:string,author:string,text:unknown,event:string,run:number,last:number,guard:Guard,ids:string[]=[],owner=author){
+  return writeTurn(db,room,text,event,null,ids,owner,{author,run,last,guard})
 }
 
-export function startTurn(db:D1Database,room:string,text:unknown,event:string,total:number){
+export function startTurn(db:D1Database,room:string,text:unknown,event:string,total:number,ids:string[]=[],session?:string){
   if(![1,3,6,10,20].includes(total))throw new InputError('請選擇有效的對話則數')
-  return writeTurn(db,room,text,event,total)
+  return writeTurn(db,room,text,event,total,ids,'you',undefined,session)
 }
 
-async function writeTurn(db:D1Database,room:string,text:unknown,event:string,total:number|null,answer?:Answer,retry=true):Promise<{message:Msg;duplicate:boolean}>{
-  const body=clean(text), author=answer?.author??'you'
+async function writeTurn(db:D1Database,room:string,text:unknown,event:string,total:number|null,ids:string[],owner:string,answer?:Answer,session?:string,retry=true):Promise<{message:Msg;duplicate:boolean}>{
+  const body=messageBody(text,ids), author=answer?.author??'you'
   const run=answer?.run??null, last=answer?.last??null
   const roster=await seats(db)
   const next=answer?handoff(body,roster,author):{seat:namedSeats(body,roster).find(s=>s.enabled)?.id,reason:undefined}
@@ -81,17 +84,23 @@ async function writeTurn(db:D1Database,room:string,text:unknown,event:string,tot
     sql:`EXISTS(SELECT 1 FROM rooms WHERE id=? AND until_at<=?) AND ${idleRoom} AND ? IS NOT NULL`,
     args:[room,now,room,next.seat??null]
   }
+  if(session){
+    const auth=adminAccess(session).guard
+    guard.sql+=' AND '+auth.sql
+    guard.args.push(...auth.args)
+  }
   await expireTurns(db,now)
   // A fresh claim gates every following statement in the same D1 batch.
   // No reliance on connection-local last_insert_rowid() or changes().
-  const claimed='EXISTS(SELECT 1 FROM turn_receipts WHERE event=? AND claim=?)'
+  const files=binding(db,event,claim,owner,ids)
   const [saved]=await db.batch([
     db.prepare(`INSERT INTO turn_receipts(event,claim,run,reply_to,total)
       SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM messages WHERE event=?)
-        AND ${guard.sql} AND ${sameRoster} ON CONFLICT(event) DO NOTHING`)
-      .bind(event,claim,run,last,total,event,...guard.args,...roster.flatMap(s=>[s.id,s.name,Number(s.enabled)])),
+        AND ${guard.sql} AND ${sameRoster} AND ${files.sql} ON CONFLICT(event) DO NOTHING`)
+      .bind(event,claim,run,last,total,event,...guard.args,...roster.flatMap(s=>[s.id,s.name,Number(s.enabled)]),...files.args),
     db.prepare(`INSERT INTO messages(room,author,body,sent,event) SELECT ?,?,?,?,? WHERE ${claimed}`)
       .bind(room,author,body,now,event,event,claim),
+    ...files.updates,
     answer?db.prepare(`UPDATE dialogues SET last=(SELECT id FROM messages WHERE event=?),steps=steps+1,
       seat=CASE WHEN steps+1<total THEN ? END,deadline=?,
       reason=CASE WHEN total=1 THEN '已回覆一次' WHEN steps+1>=total THEN '已達對話上限' ELSE ? END
@@ -106,13 +115,20 @@ async function writeTurn(db:D1Database,room:string,text:unknown,event:string,tot
   ])
   const message=await db.prepare('SELECT * FROM messages WHERE event=?').bind(event).first<Msg>()
   if(!message){
+    if(session){
+      const auth=adminAccess(session).guard
+      if(!await db.prepare('SELECT 1 WHERE '+auth.sql).bind(...auth.args).first())throw new InputError('登入已失效',401)
+    }
     if(JSON.stringify(roster)!==JSON.stringify(await seats(db))){
-      if(retry)return writeTurn(db,room,text,event,total,answer,false)
+      if(retry)return writeTurn(db,room,text,event,total,ids,owner,answer,session,false)
       throw new InputError('席位剛剛變更，請確認名稱後再試',409)
     }
+    if(ids.length&&await db.prepare('SELECT 1 WHERE NOT ('+files.sql+')').bind(...files.args).first())
+      throw new InputError('附件不存在、已發布或無權使用。不要改用一般發言重送',409)
     throw new InputError(answer?stale:next.seat?busy:'請先點名已啟用的 AI 席位',409)
   }
   if(!saved.meta.changes){
+    await matchFiles(db,message.id,ids)
     const match=await db.prepare('SELECT 1 FROM turn_receipts WHERE event=? AND run IS ? AND reply_to IS ? AND total IS ?')
       .bind(event,run,last,total).first()
     if(!match||message.room!==room||message.author!==author||message.body!==body)throw new InputError('識別碼已用於其他訊息',409)

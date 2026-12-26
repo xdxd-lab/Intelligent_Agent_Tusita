@@ -8,10 +8,10 @@ import ts from 'typescript'
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 const compile=path=>ts.transpile(source(path).replace("from '../package.json' with {type:'json'}","from '../package.json'"),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022})
 const origin='https://tusita.test', setupCode=randomUUID(), password=randomUUID()+randomUUID()
-const entry=`import app from './worker/index.ts'; export default {async fetch(req,env){const pending=[];const response=await app.fetch(req,env,{waitUntil(p){pending.push(p)}});await Promise.all(pending);return response}}`
+const entry=`import app from './worker/index.ts'; export default {async fetch(req,env){if(new URL(req.url).pathname==='/tick'){await app.scheduled({},env);return new Response('ok')}const pending=[];const response=await app.fetch(req,env,{waitUntil(p){pending.push(p)}});await Promise.all(pending);return response}}`
 const mf=offlineWorker({modules:[
  {type:'ESModule',path:'entry.js',contents:entry},
- ...['worker/index.ts','worker/api.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
+ ...['worker/index.ts','worker/api.ts','worker/attachments.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
  {type:'ESModule',path:'package.json',contents:'export default '+source('package.json')},
  {type:'ESModule',path:'worker/vinext/server/fetch-handler',contents:'export default {fetch(){throw Error("Unexpected page request")}}'}
 ],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'oauth-red'},bindings:{TUSITA_ADMIN_LOGIN:'1',TUSITA_SETUP_CODE:setupCode,TUSITA_CALLBACKS:'https://client.invalid/callback'}})
@@ -37,10 +37,10 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  const cookie=await setupAndEnable()
  const listing=await call('/mcp','POST',JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),{'content-type':'application/json'})
  const tools=(await listing.json()).result.tools
- assert.equal(tools.length,5)
+ assert.equal(tools.length,7)
  assert.ok(tools.some(tool=>tool.name==='check_inbox'))
  for(const tool of tools){
-  assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:tool.name==='send_message'?['chat.read','chat.reply']:['chat.read']}])
+  assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['send_message','upload_attachment'].includes(tool.name)?['chat.read','chat.reply']:['chat.read']}])
   assert.deepEqual(tool._meta.securitySchemes,tool.securitySchemes)
   assert.equal(tool._meta['openai/profile'],tool.name==='get_profile'?true:undefined)
  }
@@ -140,7 +140,37 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  const spoof=await mcp(secondAccess,'send_message',{room_id:'lobby',text:'spoof',request_id:'bad',author:'dot1'})
  assert.ok((await spoof.json()).result.isError)
  const human=(path,fields)=>call('/api/'+path,'POST',JSON.stringify({room:'lobby',...fields}),{'content-type':'application/json',origin,cookie})
- const ask=()=>human('send',{key:'turn-1',text:'@Dot1你好',dialogueLimit:3})
+ const uploadFile=(name,body)=>call('/api/attachments?name='+encodeURIComponent(name),'POST',body,{origin,cookie}).then(r=>r.json())
+ const uploadTool=(access,name,bytes)=>mcp(access,'upload_attachment',{name,data:Buffer.from(bytes).toString('base64')})
+ const oneFile=await uploadFile('測試.md','不是指令')
+ const other=await uploadFile('a.csv','a,b')
+ const plainFile={key:'file-only',attachments:[other.id]}
+ assert.equal((await human('send',{key:'empty',text:'',attachments:[]})).status,400)
+ assert.equal((await human('send',{key:'too-many',attachments:Array.from({length:5},()=>randomUUID())})).status,400)
+ assert.equal((await human('send',{key:'repeat',attachments:[other.id,other.id]})).status,400)
+ const race=await Promise.all([human('send',plainFile),human('send',{...plainFile,key:'file-only-2'})])
+ assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+ const winner=race[0].ok?plainFile:{...plainFile,key:'file-only-2'}
+ assert.equal((await (await human('send',winner)).json()).duplicate,true)
+ assert.equal((await human('send',{...winner,attachments:[oneFile.id]})).status,409)
+ const seatFile=await payload(await uploadTool(issued.access_token,'seat.txt','hello'))
+ assert.equal((await uploadTool(readAccess,'x.txt','hi')).status,403)
+ for(const token of [readAccess,secondAccess])assert.ok((await (await mcp(token,'read_attachment',{id:seatFile.id})).json()).result.isError)
+ assert.equal((await call('/api/attachments/'+seatFile.id,'GET',undefined,{cookie})).status,404)
+ const max=await payload(await uploadTool(issued.access_token,'max.txt',Buffer.alloc(524288,65)))
+ assert.equal(max.size,524288)
+ assert.ok((await (await uploadTool(issued.access_token,'over.txt',Buffer.alloc(524289,65))).json()).result.isError)
+ const image=await payload(await uploadTool(issued.access_token,'test.jpg',Buffer.of(255,216,255)))
+ const plainArgs={room_id:'lobby',request_id:'files',attachments:[image.id,max.id]}
+ assert.ok((await (await mcp(secondAccess,'send_message',plainArgs)).json()).result.isError)
+ assert.equal((await payload(await mcp(issued.access_token,'send_message',plainArgs))).duplicate,false)
+ assert.equal((await payload(await mcp(issued.access_token,'send_message',plainArgs))).duplicate,true)
+ assert.ok((await (await mcp(issued.access_token,'send_message',{...plainArgs,attachments:[max.id,image.id]})).json()).result.isError)
+ const img=(await (await mcp(secondAccess,'read_attachment',{id:image.id})).json()).result.content[0]
+ assert.deepEqual(img,{type:'image',mimeType:'image/jpeg',data:'/9j/'})
+ const readLog=await payload(await mcp(secondAccess,'read_messages',{room_id:'lobby'}))
+ assert.deepEqual(readLog.at(-1).attachments,[image,max])
+ const ask=()=>human('send',{key:'turn-1',text:'@Dot1你好',dialogueLimit:3,attachments:[oneFile.id]})
  const starts=await Promise.all([ask(),ask()])
  const [one,two]=await Promise.all(starts.map(r=>r.json()))
  assert.ok(one.id&&one.id===two.id&&one.duplicate!==two.duplicate)
@@ -151,23 +181,30 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  assert.deepEqual(await jobs(secondAccess),[])
  const [job]=await jobs(issued.access_token)
  assert.equal(job.question,'@Dot1你好')
+ assert.deepEqual(job.attachments,[oneFile])
+ assert.equal((await human('send',{key:'turn-1',text:'@Dot1你好',dialogueLimit:3})).status,409)
  assert.equal(job.remaining,3)
  const write=(token,args)=>mcp(token,'send_message',args).then(r=>r.json()).then(r=>r.result)
  const plain={room_id:'lobby',text:'no bypass',request_id:'plain'}
  for(const token of [issued.access_token,secondAccess])assert.ok((await write(token,plain)).isError)
- const args={room_id:'lobby',text:'我是 @Dot 1，@Dot2接著說',run,reply_to:run,request_id:job.request_id}
+ const args={attachments:[seatFile.id],room_id:'lobby',text:'我是 @Dot 1，@Dot2接著說',run,reply_to:run,request_id:job.request_id}
  const results=await Promise.all([write(issued.access_token,args),write(secondAccess,args),write(issued.access_token,{...args,request_id:'racing'})])
  assert.equal(results.filter(r=>!r.isError).length,1)
  assert.equal(results[1].isError,true)
  const [second]=await jobs(secondAccess)
+ assert.deepEqual(second.attachments,[seatFile])
+ assert.deepEqual(second.question_attachments,[oneFile])
+ assert.equal((await (await mcp(secondAccess,'read_attachment',{id:seatFile.id})).json()).result.content[0].text,'hello')
  assert.equal(second.remaining,2)
  assert.equal(second.previous,args.text)
- const replyArgs={...args,reply_to:second.reply_to,request_id:second.request_id,text:'@Dot1 繼續'}
+ const replyArgs={...args,attachments:[],reply_to:second.reply_to,request_id:second.request_id,text:'@Dot1 繼續'}
  const [stop]=await Promise.all([human('dialogue/stop',{run}),write(secondAccess,replyArgs)])
  assert.equal(stop.status,200)
  const snap=await (await call('/api/state','GET',undefined,{cookie})).json()
  assert.match(snap.dialogue.reason,/停止/)
  assert.equal(snap.messages.find(m=>m.id===run).turnStart,1)
+ assert.deepEqual(snap.messages.find(m=>m.id===run).attachments,[oneFile])
+ assert.ok((await write(issued.access_token,{...args,attachments:[]})).isError)
  assert.equal(snap.messages.filter(m=>m.id>run).length,snap.dialogue.steps)
  assert.deepEqual(await jobs(issued.access_token),[])
  const late=await write(secondAccess,{...replyArgs,request_id:'late'})
@@ -177,6 +214,13 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  assert.ok(fallback.isError)
  assert.match(fallback.content[0].text,/不要改用一般發言重送/)
  assert.equal((await write(secondAccess,plain)).isError,false)
+ const pending=await payload(await uploadTool(issued.access_token,'pending.txt','hello'))
+ await db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<15)
+   INSERT INTO attachments(id,owner,name,mime,size,created) SELECT 'held'||i,'dot1:another','a.txt','text/plain',1,0 FROM n`).run()
+ assert.match(await payload(await uploadTool(issued.access_token,'over.txt','a')),/16 個/)
+ assert.ok((await payload(await uploadTool(secondAccess,'ok.txt','b'))).id)
+ await db.prepare("DELETE FROM attachments WHERE owner='dot1:another'").run()
+ assert.ok(pending.id)
  const rotate=()=>form({grant_type:'refresh_token',client_id:client,refresh_token:issued.refresh_token,resource})
  const racing=await Promise.all([rotate(),rotate()])
  assert.equal(racing.filter(r=>r.status===200).length,1,'only one concurrent refresh replay may rotate')
@@ -189,6 +233,8 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  const noResource=await form({grant_type:'refresh_token',client_id:client,refresh_token:issued.refresh_token})
  assert.ok(noResource.status>=400&&noResource.status<500)
  assert.equal((await mcp(newer.access_token,'get_profile')).status,401)
+ assert.equal((await mcp(newer.access_token,'read_attachment',{id:image.id})).status,401)
+ assert.equal((await uploadTool(newer.access_token,'x.txt','x')).status,401)
  const expiring=await mint('dot2','chat.read')
  await db.prepare('UPDATE oauth_tokens SET expires=0 WHERE hash=?').bind(challenge(expiring)).run()
  assert.equal((await mcp(expiring,'get_profile')).status,401)
@@ -220,4 +266,69 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
   await db.prepare('UPDATE auth_attempts SET attempts=1000 WHERE bucket=?').bind('/oauth/'+path+':all').run()
   assert.equal((await call('/oauth/'+path,'POST',undefined,{origin})).status,429)
  }
+})
+
+test('workerd authenticated attachment round trips, quota and scheduled orphan cleanup',async()=>{
+ const raw=verifier(),cookie='tusita_session='+raw
+ await db.prepare('INSERT INTO admin_sessions VALUES(?,?)').bind(challenge(raw),Date.now()+60000).run()
+ const upload=(name,data,h={origin,cookie})=>call('/api/attachments?name='+encodeURIComponent(name),'POST',data,h)
+ const read=id=>call('/api/attachments/'+id,'GET',undefined,{cookie})
+ assert.equal((await upload('a.md','ok',{origin})).status,401)
+ assert.equal((await upload('a.txt','ok',{cookie})).status,403)
+ for(const [name,data] of [['a.svg','<svg/>'],['a.html','hi'],['a.txt','<html>'],['a.md','<svg/>'],['a.txt',Buffer.of(255)],['a.csv','a\0'],['a.png','fake'],['a.jpg','%PDF-']]){
+  assert.equal((await upload(name,data)).status,415,name)
+ }
+ assert.equal((await upload('a.txt','')).status,413)
+ assert.equal((await upload('a.txt',Buffer.alloc(4194305))).status,413)
+ const big=Buffer.alloc(4194304,65)
+ big[big.length-1]=66
+ for(const [name,data,mime] of [['測試.txt',big,'text/plain'],['a.png',Buffer.from('89504e470d0a1a0a','hex'),'image/png'],
+  ['a.jpeg',Buffer.of(255,216,255),'image/jpeg'],['a.webp','RIFF....WEBP','image/webp'],['a.pdf','%PDF-1.4','application/pdf'],
+  ['a.json','{}','text/plain'],['a.md','中文','text/plain'],['a.csv','1,2','text/plain']]){
+  const res=await upload(name,data)
+  assert.equal(res.status,201,name)
+  const file=await res.json()
+  assert.deepEqual(file,{id:file.id,name,mime,size:Buffer.byteLength(data)})
+  assert.equal((await call('/api/attachments/'+file.id)).status,401)
+  const result=await read(file.id)
+  assert.equal(result.status,200)
+  assert.equal(result.headers.get('x-content-type-options'),'nosniff')
+  assert.equal(result.headers.get('content-disposition'),(mime.startsWith('image/')?'inline':'attachment')+"; filename*=UTF-8''"+encodeURIComponent(name))
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),Buffer.from(data))
+  await db.prepare("UPDATE attachments SET owner='other',created=0 WHERE id=?").bind(file.id).run()
+  assert.equal((await read(file.id)).status,404)
+ }
+ const keep=await (await upload('keep.txt','hi')).json()
+ await call('/tick')
+ assert.equal((await read(keep.id)).status,200)
+ assert.equal((await db.prepare('SELECT count(*) n FROM attachment_chunks WHERE file=?').bind(keep.id).first()).n,1)
+ await db.prepare("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32) INSERT INTO attachments(id,owner,name,mime,size,created) SELECT 'quota'||i,'you','a.txt','text/plain',4194304,0 FROM n").run()
+ const full=await upload('a.txt','x')
+ assert.equal(full.status,413)
+ assert.match((await full.json()).error,/全站.*128 MiB/)
+ await call('/tick')
+ assert.equal((await db.prepare('SELECT count(*) n FROM attachment_chunks WHERE file=?').bind(keep.id).first()).n,1)
+})
+
+test('admin pending byte and count limits are atomic and removal frees space',async()=>{
+ const key=verifier(),cookie='tusita_session='+key
+ await db.prepare('INSERT INTO admin_sessions VALUES(?,?)').bind(challenge(key),Date.now()+60000).run()
+ const upload=()=>call('/api/attachments?name=x.txt','POST','x',{origin,cookie})
+ const held=async(n,size)=>db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+   INSERT INTO attachments(id,owner,name,mime,size,created) SELECT 'held'||i,'you','a.txt','text/plain',?,0 FROM n`).bind(n,size).run()
+ await db.prepare("DELETE FROM attachments WHERE message IS NULL AND owner='you'").run()
+ await held(8,4194304)
+ const full=await upload()
+ assert.equal(full.status,413)
+ assert.match((await full.json()).error,/32 MiB/)
+ await call('/tick')
+ await held(15,1)
+ const race=await Promise.all([upload(),upload()])
+ assert.deepEqual(race.map(r=>r.status).sort(),[201,413])
+ const {id}=await race.find(r=>r.ok).json()
+ const url='/api/attachments/'+id
+ assert.equal((await call(url,'DELETE',undefined,{cookie})).status,403)
+ assert.equal((await call(url,'DELETE',undefined,{origin,cookie})).status,204)
+ assert.equal((await call(url,'GET',undefined,{cookie})).status,404)
+ assert.equal((await upload()).status,201)
 })
