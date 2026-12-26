@@ -114,3 +114,5 @@
 .shortcuts>div+div{border-top:1px solid var(--line)}
 .shortcuts dd{display:flex;gap:5px}
 .shortcuts kbd{display:grid;place-items:center;min-width:27px;min-height:25px;border-radius:7px;background:var(--tint);padding:2px 8px;border:1px solid var(--edge);border-bottom-width:2px;font-weight:630}
+.update-loss{padding-left:1.3em;overflow-wrap:anywhere}
+.update-actions{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap-md);margin-top:20px}

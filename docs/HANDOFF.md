@@ -30,6 +30,12 @@ worker/turns.ts 以 D1 批次同時保存收據、訊息、目前工作與待送
 
 app/Dialogue.tsx 包含席位編輯與對話進度。輸入框和伺服器共用 lib/mentions.ts。管理者模式的聊天記錄以 turnStart 標出 AI 起始訊息，避免引用 Milo 或 Luna 時出現誤導的規則回覆重試。
 
+### 換版提示
+
+scripts/build-id.mjs 在建置時對 app、lib、public、worker、套件清單與 vite.config.ts 的內容取雜湊，由 vite.config.ts 同時寫入頁面與 Worker。兩邊分開打包，請勿改用亂數或建置時間，否則可能永遠不同而誤報。內容不變時重新建置，識別也不變。只改環境變數、遷移或文件不會觸發提示。新增會影響網站的來源目錄時，要加進該檔的清單。
+
+/api/ping 回傳識別，頁面沿用既有的 30 秒量測比對，沒有新增輪詢。執行 verify 後，另以 `node --test tests/update-browser.mjs` 驗證提示、確認視窗與各尺寸畫面，環境變數同 tests/oauth-browser.mjs。
+
 ## 從這裡開始
 
 這份交接適用於 Codex CLI、其他 AI 和人類維護者。以 GitHub main 的內容為準。先讀 [工作指引](../AGENTS.md)，確認工作樹與版本，再執行下列驗證。

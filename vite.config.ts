@@ -1,5 +1,6 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
+import { buildId } from "./scripts/build-id.mjs";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
 import { configureToolEnvironment } from "./scripts/tool-environment.mjs";
 import { sites } from "./scripts/vite/sites-vite-plugin";
@@ -15,6 +16,7 @@ export default defineConfig(async () => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    define: { __TUSITA_BUILD__: JSON.stringify(buildId(import.meta.dirname)) },
     server: {
       host: managedLinux ? "0.0.0.0" : "127.0.0.1",
       ...(managedLinux ? { allowedHosts: ["terminal.local"] } : {}),

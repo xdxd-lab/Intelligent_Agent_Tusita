@@ -13,6 +13,8 @@ import {notify} from './webhooks.ts'
 const json = (value:unknown, status=200, headers:Record<string,string>={}) =>
   Response.json(value, {status, headers:{'Cache-Control':'no-store', ...headers}})
 
+const build = typeof __TUSITA_BUILD__ === 'string' ? __TUSITA_BUILD__ : undefined
+
 const methods = new Map([
   ['/api/ping', 'GET'], ['/api/live', 'GET'], ['/api/state', 'GET'], ['/api/history', 'GET'],
   ['/api/rooms', 'POST'], ['/api/send', 'POST'], ['/api/start', 'POST'], ['/api/stop', 'POST'],
@@ -164,7 +166,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     }
   }
   try {
-    if (path === '/api/ping') return json({now:Date.now()})
+    if (path === '/api/ping') return json({now:Date.now(),build})
     if (credentials) return await admin(request,env,path)
     if (enabled && path !== '/mcp') {
       session = await sessionKey(request,db)

@@ -17,7 +17,7 @@ const authorName=(author:string)=>author===legacyAssistant?names.assistant:names
 export const speaker = (m:Msg) => m.seatName || authorName(m.author)
 export const isOnline = (via:string) => via === 'WebSocket' || via === 'HTTP'
 export type Connection = '連線中'|'WebSocket'|'HTTP'|'離線'
-export type Modal = 'shortcuts'|'new'|'preferences'|'status'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'
+export type Modal = 'shortcuts'|'new'|'preferences'|'status'|'mcp'|'export'|'switch'|'members'|'help'|'message'|'network'|'result'|'update'
 export type Paper = 'plain'|'stars'|'squares'
 export type Prefs = {paper:Paper;theme:'system'|'light'|'dark'; size:'normal'|'large'; density:'normal'|'compact'; motion:'system'|'reduce';status:StatusPrefs}
 export const statusGroups = [
@@ -199,6 +199,16 @@ export function relayStats(series:Msg[]){
   const average=intervals.length?Math.round(duration/intervals.length):null
   return {average,duration,intervals}
 }
+export const ownBuild=typeof __TUSITA_BUILD__==='string'?__TUSITA_BUILD__:undefined
+const isBuild=(value:unknown)=>typeof value==='string'&&/^[0-9a-f]{16}$/.test(value)
+export const updateReady=(own:unknown,latest:unknown,dismissed:unknown)=>
+  isBuild(own)&&isBuild(latest)&&latest!==own&&latest!==dismissed
+
+// Rooms lists every room with a draft, quote or attachment. Drafts lists only those with text or a quote.
+export type Unsent={rooms:string[];drafts:string[];files:number;uploading:number}
+export const nothingUnsent:Unsent={rooms:[],drafts:[],files:0,uploading:0}
+export const hasUnsent=(unsent:Unsent)=>unsent.rooms.length>0
+
 export function stored(key:string){
   try {return localStorage.getItem('botspace-'+key)} catch {return null}
 }

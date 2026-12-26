@@ -22,7 +22,7 @@
 
 | 路徑 | 輸入 | 成功回傳 |
 |---|---|---|
-| GET /api/ping | 無 | `now` 為伺服器 Unix 毫秒時間 |
+| GET /api/ping | 無 | `now` 為伺服器 Unix 毫秒時間，`build` 為 16 位小寫十六進位的版本識別，只供比對是否相同，未經建置時省略 |
 | GET /api/state | `room`、選填 `after`、`roomsVersion` 和管理者模式的 `fileCursor` | 房間清單及所選房間訊息，詳見下節 |
 | GET /api/history | `room`、選填 `before` | ID 小於 before 的最近 80 則，遞增排序。省略時從最新開始 |
 | POST /api/rooms | `label` 最多 24，去除頭尾空白 | `room` 為新 ID。上限 35 間，含 5 間預設房，ASCII 名稱不分大小寫 |

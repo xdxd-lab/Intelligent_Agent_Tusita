@@ -97,6 +97,9 @@ article .message{display:flex;flex-direction:column;align-items:flex-start;min-w
   display:flex;gap:var(--gap-sm);align-items:center;justify-content:center;
   color:var(--red);background:var(--red-soft);padding:8px 12px;font-size:.875rem;
 }
+.update{background:var(--lemon);color:var(--lemon-ink);padding-block:2px}
+.update button{min-height:var(--tap)}
+.update .icon{color:inherit}
 .dot-warning,.write-error{border-radius:12px;margin-bottom:10px}
 .dot-warning{background:var(--tint);color:var(--text)}
 .write-area{padding:12px var(--space) calc(24px + var(--safe-b));flex:none;max-width:calc(var(--max-content) + 2 * var(--space));position:relative;z-index:3}

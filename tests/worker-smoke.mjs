@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {readFileSync,readdirSync} from 'node:fs'
 import {connect,createServer} from 'node:net'
 import {once} from 'node:events'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -54,6 +55,11 @@ await withLocalWorker(options, async base => {
     assert.equal(response.status, expected, path)
     return response.json()
   }
+  // The page compares its own build with this one. A mismatch here would tell every visitor to reload.
+  const {build} = await get('/api/ping')
+  assert.match(build,/^[0-9a-f]{16}$/)
+  const client=new URL('../dist/client/',import.meta.url)
+  assert.ok(readdirSync(client,{recursive:true}).some(f=>f.endsWith('.js')&&readFileSync(new URL(f,client),'utf8').includes(build)))
   const {room} = await send('/api/rooms',{label:'本機驗收'})
   const state = '/api/state?room='+room
   const initial = await get(state)
