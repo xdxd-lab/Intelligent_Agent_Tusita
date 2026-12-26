@@ -264,6 +264,14 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   assert.match((await seat.answer(strict.工作編號,'短')).text,/尚未確認/)
   assert.match((await seat.answer(strict.工作編號,'短')).text,/已送出/)
 
+  // A continuous dialogue asks for the next mention and hides the number of replies left.
+  await ask('@小克 請和 @Dot 1 持續聊',100)
+  const open=await seat.read()
+  assert.match(open.說明,/持續對話.*可點名/)
+  assert.equal('剩餘則數' in open,false)
+  assert.ok(open.可點名.length)
+  await stop()
+
   // Two rooms wait at once. An answer to the first is refused after the second was read.
   count=seat.pushes().length
   await ask('@小克 甲工作')

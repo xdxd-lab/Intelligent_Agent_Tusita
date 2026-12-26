@@ -7,7 +7,7 @@ import {startTurn,answerTurn,stopTurn,currentTurn,inbox} from '../worker/turns.t
 
 async function fixture(t){
  const {db,sql}=roomDB(t)
- for(const name of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion','0006_image_previews','0007_inbox_watches'])sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
+ for(const name of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion','0006_image_previews','0007_inbox_watches','0008_continuous_dialogue'])sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
  await init(db)
  sql.exec('UPDATE seats SET enabled=1')
  const room='lobby'
@@ -55,7 +55,7 @@ for(const [body,reason] of [['結束',/沒有點名/],['@Dot 1 @Dot 1',/自己/]
 }
 test('single answer default, invalid limits and mutual exclusion with the rule relay',async t=>{
  const {sql,start,answer,state}=await fixture(t)
- for(const n of [0,2,4,12,21,'3'])await assert.rejects(start('@Dot 1',n))
+ for(const n of [0,2,4,12,21,99,101,'3','100'])await assert.rejects(start('@Dot 1',n))
  sql.exec("UPDATE rooms SET until_at=9000000000000 WHERE id='lobby'")
  await assert.rejects(start(),/停止/)
  sql.exec("UPDATE rooms SET until_at=0 WHERE id='lobby'")
@@ -143,4 +143,69 @@ test('expired session cannot bind files or start a dialogue',async t=>{
  await assert.rejects(startTurn(db,'lobby','@Dot1','expired',3,[id],'expired'),{status:401})
  assert.equal(sql.prepare('SELECT message FROM attachments').get().message,null)
  assert.equal(sql.prepare("SELECT 1 FROM messages WHERE event='expired'").get(),undefined)
+})
+
+test('a continuous dialogue asks for the next mention until reply 100, then ends',async t=>{
+ const {db,start,answer,state}=await fixture(t)
+ const run=await start('@Dot 1 @Dot 2',100)
+ let last=run
+ for(let n=1;n<=100;n++){
+  const [seat,next]=n%2?['dot1',2]:['dot2',1]
+  const [job]=await inbox(db,seat)
+  assert.equal(job.remaining,101-n)
+  assert.equal('total' in job,false)
+  if(n<100)assert.match(job.note,/持續對話.*@名稱/)
+  else assert.equal('note' in job,false)
+  last=(await answer(seat,run,last,'@Dot '+next)).message.id
+ }
+ const ended=await state()
+ assert.deepEqual([ended.seat,ended.steps,ended.reason],[null,100,'已滿 100 則上限'])
+ await assert.rejects(answer('dot2',run,last,'extra'),/不要改用一般發言重送/)
+ await start('@Dot 1',20,'next')
+ assert.equal('note' in (await inbox(db,'dot1'))[0],false)
+})
+test('a continuous dialogue ends at 60 minutes, by a stop or without a mention, and names the first limit reached',async t=>{
+ const {db,sql,start,answer,state}=await fixture(t)
+ const begin=()=>start('@Dot 1 @Dot 2',100,crypto.randomUUID())
+ const minutes=n=>Date.now()+n*60000
+ const times=(started,deadline)=>sql.prepare('UPDATE dialogues SET started=?,deadline=? WHERE seat IS NOT NULL').run(minutes(started),minutes(deadline))
+ let run=await begin()
+ times(-59,1)
+ const {id}=(await answer('dot1',run,run,'@Dot 2')).message
+ assert.equal((await state()).seat,'dot2')
+ times(-60,9)
+ await assert.rejects(answer('dot2',run,id,'@Dot 1'),/不要改用一般發言重送/)
+ assert.equal((await state()).reason,'整段對話已滿 60 分鐘')
+ await begin()
+ times(-61,-10)
+ assert.equal((await state()).reason,'等待回覆超過 10 分鐘')
+ run=await begin()
+ await stopTurn(db,'lobby',run)
+ assert.equal((await state()).reason,'使用者已停止對話')
+ run=await begin()
+ await answer('dot1',run,run,'先到這裡')
+ assert.equal((await state()).reason,'沒有點名下一席')
+})
+test('migration 0008 keeps ended and active dialogues, queued events, indexes and triggers',async t=>{
+ const {sql}=roomDB(t)
+ const apply=name=>sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
+ for(const name of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion','0006_image_previews','0007_inbox_watches'])apply(name)
+ sql.exec(`INSERT INTO rooms(id,label,created) VALUES('a','A',1),('b','B',1);
+ INSERT INTO messages(id,room,author,body,sent,event) VALUES(1,'a','you','x',1,'e1'),(2,'a','dot1','y',2,'e2'),(3,'b','you','z',3,'e3');
+ UPDATE seats SET enabled=1;
+ INSERT INTO dialogues VALUES(1,'a',2,NULL,1,3,1,2,'使用者已停止對話'),(3,'b',3,'dot1',0,20,5,6,NULL);
+ INSERT INTO turn_subscriptions VALUES('s','dot1','family','v','mock','mock',NULL,NULL,9000000000000);
+ INSERT INTO turn_outbox VALUES('event','s',3,3,7,8,1,'lease')`)
+ const rows=()=>['dialogues','turn_outbox','turn_subscriptions','messages'].map(name=>sql.prepare('SELECT * FROM '+name).all())
+ const objects=()=>sql.prepare("SELECT type,name,tbl_name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all()
+ const before=rows(),shape=objects()
+ apply('0008_continuous_dialogue')
+ assert.deepEqual(rows(),before)
+ assert.deepEqual(objects(),shape)
+ assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[])
+ assert.equal(sql.prepare('PRAGMA foreign_key_list(turn_outbox)').all().find(f=>f.from==='run').table,'dialogues')
+ assert.throws(()=>sql.exec("UPDATE dialogues SET total=99 WHERE run=3"),/CHECK/)
+ sql.exec("UPDATE dialogues SET total=100 WHERE run=3;UPDATE seats SET enabled=0 WHERE id='dot1'")
+ assert.match(sql.prepare('SELECT reason FROM dialogues WHERE run=3').get().reason,/停用/)
+ assert.equal(sql.prepare('SELECT count(*) n FROM turn_outbox').get().n,0)
 })

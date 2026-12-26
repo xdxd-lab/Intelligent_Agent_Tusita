@@ -1,7 +1,7 @@
 import {adminAccess,attachmentApi,fileIds,messageBody,publish} from './attachments.ts'
 import {drain} from './events.ts'
 import {namedSeats} from '../lib/mentions.ts'
-import {startTurn,stopTurn,busy,idleRoom,expireTurns} from './turns.ts'
+import {limits,startTurn,stopTurn,busy,idleRoom,expireTurns} from './turns.ts'
 import {oauth} from './oauth.ts'
 import {manageSeats,seats} from './seats.ts'
 import {admin,denied,sessionKey,sessionValid} from './admin.ts'
@@ -94,7 +94,7 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
       const prior=await db.prepare('SELECT total FROM turn_receipts WHERE event=?').bind(event).first<{total:number}>()
       const text=messageBody(data.text,ids??[])
       const limit=data.dialogueLimit
-      if(limit!==undefined&&![3,6,10,20].some(n=>n===limit))throw new InputError('請選擇有效的對話則數')
+      if(limit!==undefined&&!limits.some(n=>n===limit))throw new InputError('請選擇有效的對話則數')
       if(prior||limit!==undefined||namedSeats(text,await seats(db)).some(s=>s.enabled)){
         const {message,duplicate}=await startTurn(db,id,text,event,typeof limit==='number'?limit:1,ids,session)
         if(!duplicate)ctx.waitUntil(drain(enabled,message.id))

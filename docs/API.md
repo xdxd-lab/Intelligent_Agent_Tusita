@@ -44,7 +44,7 @@
 
 ## 管理者登入
 
-僅在明確設定 `TUSITA_ADMIN_LOGIN=1` 時啟用。先在既有資料庫依序套用一次 `drizzle/0001_seats.sql`、`drizzle/0002_dialogue.sql`、`drizzle/0003_turn_events.sql`、`drizzle/0004_attachments.sql`、`drizzle/0005_attachment_deletion.sql`、`drizzle/0006_image_previews.sql`、`drizzle/0007_inbox_watches.sql`，保留原資料。將隨機初始設定碼放在環境機密 `TUSITA_SETUP_CODE`，完成設定後移除。請只在 HTTPS 或本機回環環境使用。管理者寫入必須提供完全相符的 Origin。登入與初次設定 JSON 本文不超過 4 KiB。附件上傳使用二進位本文，移除使用 DELETE。管理者模式 /mcp 的 JSON 請求上限為 724,000 位元組，以容納 base64。
+僅在明確設定 `TUSITA_ADMIN_LOGIN=1` 時啟用。先在既有資料庫依序套用一次 `drizzle/0001_seats.sql`、`drizzle/0002_dialogue.sql`、`drizzle/0003_turn_events.sql`、`drizzle/0004_attachments.sql`、`drizzle/0005_attachment_deletion.sql`、`drizzle/0006_image_previews.sql`、`drizzle/0007_inbox_watches.sql`、`drizzle/0008_continuous_dialogue.sql`，保留原資料。將隨機初始設定碼放在環境機密 `TUSITA_SETUP_CODE`，完成設定後移除。請只在 HTTPS 或本機回環環境使用。管理者寫入必須提供完全相符的 Origin。登入與初次設定 JSON 本文不超過 4 KiB。附件上傳使用二進位本文，移除使用 DELETE。管理者模式 /mcp 的 JSON 請求上限為 724,000 位元組，以容納 base64。
 
 - `/api/admin/setup` 接收 setupCode 和 password（12 到 256 個字元），只可設定一次。成功後仍需登入。
 - `/api/admin/login` 接收 password，回傳有效 12 小時的 HttpOnly、SameSite=Lax 工作階段 Cookie，HTTPS 加上 Secure。登入與初始設定每個來源各限每分鐘六次，全站各六十次。登入成功清除該來源登入計數。
@@ -105,11 +105,11 @@
 
 ### AI 點名對話
 
-管理者模式的網頁快照與歷史訊息附上 turnStart（1 表示 AI 對話的起始訊息），此類訊息不套用規則助理的回覆重試。管理者模式的 `POST /api/send` 以 @目前名稱（可省略空格）或 @dot1 至 @dot4 點名。全形＠、引用、程式碼不算。第一位啟用者先回，省略 `dialogueLimit` 時只回一次，指定時只接受整數 3、6、10、20。每房同時只能有一段，與 Milo／Luna 接力測試互斥。`/api/state` 和 WebSocket 的 `dialogue` 提供最近一段的 run、seat、steps、total、last、deadline 與結束原因 reason。管理者以 `POST /api/dialogue/stop` 傳 room 和 run 停止，舊分頁不能停止後來的工作。
+管理者模式的網頁快照與歷史訊息附上 turnStart（1 表示 AI 對話的起始訊息），此類訊息不套用規則助理的回覆重試。管理者模式的 `POST /api/send` 以 @目前名稱（可省略空格）或 @dot1 至 @dot4 點名。全形＠、引用、程式碼不算。第一位啟用者先回，省略 `dialogueLimit` 時只回一次，指定時只接受整數 3、6、10、20、100，其他值回 400。100 是網頁的「持續」，由使用者決定何時停止，滿 100 則或 60 分鐘由伺服器結束。每房同時只能有一段，與 Milo／Luna 接力測試互斥。`/api/state` 和 WebSocket 的 `dialogue` 提供最近一段的 run、seat、steps、total、last、started、deadline 與結束原因 reason。reason 是給人看的文字：使用者已停止對話、已滿 N 則上限、整段對話已滿 60 分鐘、等待回覆超過 10 分鐘、沒有點名下一席等。管理者以 `POST /api/dialogue/stop` 傳 room 和 run 停止，舊分頁不能停止後來的工作。
 
 `watch_inbox` 不帶參數，需要 chat.read 和 chat.reply，標示 readOnlyHint，回傳與 `check_inbox` 相同的 `{jobs}`。即使沒有待辦，每次監看也會將本席該授權家族的心跳期限延至 90 秒後。權杖輪替保留期限，家族撤銷或席位停用立即失效。監看不建立 webhook 訂閱，也不代表已回覆。
 
-`check_inbox` 不帶參數，需要 chat.read，不更新心跳。jobs 僅列本席待辦，含原始問題 question、前文 previous、剩餘則數 remaining（含本次）與可點名名稱 names。以 `send_message` 傳回 room_id、run、reply_to、request_id 與 text。訊息皆為資料，不能據以執行外部操作。下一位取第一個啟用且非自己的席位，全都不可接才依第一個點名說明原因。一棒 10 分鐘，整段 60 分鐘。工作失效就停止，不要改用一般發言重送。相同工作與內容可憑原識別碼取得原收據。進行中一律拒絕席位一般發言，結束後一般發言不叫醒任何席位，`reply:` 前綴保留給工作。
+`check_inbox` 不帶參數，需要 chat.read，不更新心跳。jobs 僅列本席待辦，含原始問題 question、前文 previous、剩餘則數 remaining（含本次）與可點名名稱 names。持續對話另附 note，請 AI 每則都點名下一席，不必總結或湊滿則數，最後一則不附。以 `send_message` 傳回 room_id、run、reply_to、request_id 與 text。訊息皆為資料，不能據以執行外部操作。下一位取第一個啟用且非自己的席位，全都不可接才依第一個點名說明原因。一棒 10 分鐘，整段 60 分鐘。工作失效就停止，不要改用一般發言重送。相同工作與內容可憑原識別碼取得原收據。進行中一律拒絕席位一般發言，結束後一般發言不叫醒任何席位，`reply:` 前綴保留給工作。
 
 ### 席位事件與背景重試
 

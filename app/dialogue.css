@@ -13,6 +13,7 @@
 .turn-settings [aria-checked=true] i{background:var(--link)}
 .turn-settings [aria-checked=true] i::after{margin-left:auto}
 .turn-settings select{font:inherit;color:var(--link);border:1px solid var(--line);border-radius:10px;background:var(--orchid);padding-inline:7px}
+.turn-note{order:3;flex-basis:100%;margin:0}
 .turn-live span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .turn-live strong{flex:none;color:var(--green);font-variant-numeric:tabular-nums}
 .turn-stop{padding:6px 12px;border-radius:12px;background:var(--red-soft);color:var(--red)}
@@ -54,6 +55,8 @@
   .turn-connect{margin-left:auto}
   .turn-stop{padding:6px 9px}
   .turn-live{gap:6px}
+  .turn-live.continuous{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 6px;line-height:1.35}
+  .turn-live.continuous>:first-child{grid-row:1/3}
   .seat-summary{padding:8px}
   .seat-actions{gap:6px}
   .seat-actions button{padding-inline:8px}

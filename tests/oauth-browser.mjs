@@ -9,7 +9,7 @@ import {withLocalWorker} from './local-worker.mjs'
 const callback='https://client.invalid/callback'
 const setupCode=randomUUID(), password=randomUUID()+randomUUID(), state=randomUUID(), verifier=randomUUID()+randomUUID()
 const challenge=createHash('sha256').update(verifier).digest('base64url')
-const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','drizzle/0005_attachment_deletion.sql','drizzle/0006_image_previews.sql','drizzle/0007_inbox_watches.sql'],
+const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','drizzle/0005_attachment_deletion.sql','drizzle/0006_image_previews.sql','drizzle/0007_inbox_watches.sql','drizzle/0008_continuous_dialogue.sql'],
  vars:['TUSITA_ADMIN_LOGIN:1','TUSITA_SETUP_CODE:'+setupCode,'TUSITA_CALLBACKS:'+callback],
  ready:async base=>(await fetch(base+'/api/ping',{redirect:'error',signal:AbortSignal.timeout(2000)})).ok}
 
@@ -263,7 +263,7 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    await preview.close()
    await page.getByRole('switch',{name:'自動對話'}).click()
    const limit=page.getByLabel('自動對話上限')
-   assert.deepEqual(await limit.locator('option').allTextContents(),['3 則','6 則','10 則','20 則'])
+   assert.deepEqual(await limit.locator('option').allTextContents(),['3 則','6 則','10 則','20 則','持續'])
    await limit.selectOption('10')
    await page.getByText(/未訂閱，不會自動叫醒/).waitFor()
    const views=[[1440,900],[360,780]]
@@ -316,6 +316,31 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    await input.fill('')
    await page.getByText(/使用者已停止對話/).waitFor()
    await screenshot('stopped-360x780',360,780)
+   // Continuous: explain the limits first, then show the stop time and always keep the stop button in view.
+   const everyView=async(kind,part)=>{
+    for(const [width,height] of [[360,780],[360,420],[780,360],[1440,900]])for(const colorScheme of ['light','dark']){
+     await page.emulateMedia({colorScheme})
+     await screenshot(kind+'-'+width+'x'+height+'-'+colorScheme,width,height)
+     const box=await part.boundingBox()
+     assert.ok(box&&box.x>=0&&box.y>=0&&box.x+box.width<=width&&box.y+box.height<=height,kind+' '+width+'x'+height)
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    }
+   }
+   await input.fill('@Dot1 和 @小 雪 請持續討論讀書會。')
+   await page.getByRole('switch',{name:'自動對話'}).click()
+   assert.equal(await page.locator('.turn-note').count(),0)
+   await limit.selectOption({label:'持續'})
+   assert.match(await page.locator('.turn-note').innerText(),/按停止.*100 則.*60 分鐘.*持續使用各 AI 帳號的用量/)
+   await everyView('continuous-ready',send)
+   await send.click()
+   await page.getByText(/^第 1 則 · 最晚 \d\d:\d\d 停$/).waitFor()
+   const stop=page.getByRole('button',{name:'停止對話'})
+   await everyView('continuous-active',stop)
+   await page.setViewportSize({width:360,height:780})
+   assert.ok(await page.locator('.turn-live span').last().evaluate(el=>el.scrollWidth<=el.clientWidth),'seat name is not cut off')
+   await stop.click()
+   await page.getByText(/使用者已停止對話 · 共 0 則/).waitFor()
+   assert.equal(await page.getByRole('switch',{name:'自動對話'}).getAttribute('aria-checked'),'false')
 
    await page.setViewportSize({width:1440,height:900})
    const panel=page.locator('.desktop-panel')
