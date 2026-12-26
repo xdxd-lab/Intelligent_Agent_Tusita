@@ -270,6 +270,8 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  const run=await ask()
  assert.ok(run)
  assert.equal(events[0].signed[1],events[0].sign(old))
+ await advance(59.75)
+ assert.deepEqual(await tool(1,'watch_inbox'),{jobs:[]})
  await advance(61)
  const expired=await send('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'check_inbox',arguments:{}}},
    {authorization:'Bearer '+tokens[0]})
@@ -289,6 +291,10 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  }
  assert.ok((await roster()).every(s=>s.subscribed))
  assert.equal((await sub(0)).result.id,subscriptions[0])
+ assert.equal((await roster())[1].watching,true,'the same family survives refresh')
+ await advance(61.25)
+ assert.equal((await roster())[1].watching,false,'90 seconds have elapsed')
+ assert.equal((await roster())[1].subscribed,true)
  // The simulated seats react only to webhooks. No browser polls the room.
  let last=run
  for(let n=0;n<10;n++){

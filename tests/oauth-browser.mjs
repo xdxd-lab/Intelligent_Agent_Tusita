@@ -9,7 +9,7 @@ import {withLocalWorker} from './local-worker.mjs'
 const callback='https://client.invalid/callback'
 const setupCode=randomUUID(), password=randomUUID()+randomUUID(), state=randomUUID(), verifier=randomUUID()+randomUUID()
 const challenge=createHash('sha256').update(verifier).digest('base64url')
-const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','drizzle/0005_attachment_deletion.sql','drizzle/0006_image_previews.sql'],
+const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','drizzle/0005_attachment_deletion.sql','drizzle/0006_image_previews.sql','drizzle/0007_inbox_watches.sql'],
  vars:['TUSITA_ADMIN_LOGIN:1','TUSITA_SETUP_CODE:'+setupCode,'TUSITA_CALLBACKS:'+callback],
  ready:async base=>(await fetch(base+'/api/ping',{redirect:'error',signal:AbortSignal.timeout(2000)})).ok}
 
@@ -204,7 +204,7 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    assert.equal(await input.inputValue(),'@小 雪 ')
    await input.fill('請 @Dot1 和 @小 雪 討論週末讀書會的主題。')
    assert.equal(await page.getByRole('button',{name:'開啟自動對話'}).count(),0)
-   // Simulate an active subscriber without registering an external callback.
+   // Simulate one webhook subscriber and one polling seat without external callbacks.
    const preview=await context.newPage()
    await preview.route('**/*',async route=>{
     const url=new URL(route.request().url())
@@ -212,11 +212,14 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
     if(url.pathname!=='/api/state')return route.continue()
     const response=await route.fetch({maxRedirects:0})
     const json=await response.json()
-    for(const seat of json.seats??[])seat.subscribed=true
+    for(const seat of json.seats??[]){
+     seat.subscribed=seat.id==='dot1'
+     seat.watching=seat.id==='dot2'
+    }
     await route.fulfill({response,json})
    })
    await preview.goto(base+'/')
-   await preview.getByText(/Dot 1 已訂閱.*小 雪 已訂閱/).first().waitFor()
+   await preview.getByText(/Dot 1 已訂閱.*小 雪 監看中/).first().waitFor()
    const field=preview.getByRole('textbox',{name:'撰寫訊息'})
    const suggest=preview.getByRole('button',{name:'開啟自動對話'})
    await field.fill('@Dot1 @Dot 1 @dot3 '+String.fromCharCode(96)+'@小雪'+String.fromCharCode(96))

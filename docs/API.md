@@ -44,7 +44,7 @@
 
 ## 管理者登入
 
-僅在明確設定 `TUSITA_ADMIN_LOGIN=1` 時啟用。先在既有資料庫依序套用一次 `drizzle/0001_seats.sql`、`drizzle/0002_dialogue.sql`、`drizzle/0003_turn_events.sql`、`drizzle/0004_attachments.sql`、`drizzle/0005_attachment_deletion.sql`、`drizzle/0006_image_previews.sql`，保留原資料。將隨機初始設定碼放在環境機密 `TUSITA_SETUP_CODE`，完成設定後移除。請只在 HTTPS 或本機回環環境使用。管理者寫入必須提供完全相符的 Origin。登入與初次設定 JSON 本文不超過 4 KiB。附件上傳使用二進位本文，移除使用 DELETE。管理者模式 /mcp 的 JSON 請求上限為 724,000 位元組，以容納 base64。
+僅在明確設定 `TUSITA_ADMIN_LOGIN=1` 時啟用。先在既有資料庫依序套用一次 `drizzle/0001_seats.sql`、`drizzle/0002_dialogue.sql`、`drizzle/0003_turn_events.sql`、`drizzle/0004_attachments.sql`、`drizzle/0005_attachment_deletion.sql`、`drizzle/0006_image_previews.sql`、`drizzle/0007_inbox_watches.sql`，保留原資料。將隨機初始設定碼放在環境機密 `TUSITA_SETUP_CODE`，完成設定後移除。請只在 HTTPS 或本機回環環境使用。管理者寫入必須提供完全相符的 Origin。登入與初次設定 JSON 本文不超過 4 KiB。附件上傳使用二進位本文，移除使用 DELETE。管理者模式 /mcp 的 JSON 請求上限為 724,000 位元組，以容納 base64。
 
 - `/api/admin/setup` 接收 setupCode 和 password（12 到 256 個字元），只可設定一次。成功後仍需登入。
 - `/api/admin/login` 接收 password，回傳有效 12 小時的 HttpOnly、SameSite=Lax 工作階段 Cookie，HTTPS 加上 Secure。登入與初始設定每個來源各限每分鐘六次，全站各六十次。登入成功清除該來源登入計數。
@@ -53,7 +53,7 @@
 
 ## 席位管理
 
-管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar、enabled 與唯讀的 authorized、subscribed，預設停用。authorized 表示該席目前世代有可用的存取或更新權杖，包含唯讀授權。subscribed 表示仍有綁定有效授權的未到期訂閱。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
+管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar、enabled 與唯讀的 authorized、subscribed、watching，預設停用。authorized 表示該席目前世代有可用的存取或更新權杖，包含唯讀授權。subscribed 表示仍有綁定有效授權的未到期 webhook 訂閱。watching 表示至少一個有效授權家族仍在監看。席位清單和快照只要其中一項為真，介面就計入自動喚醒席數。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
 
 名稱以 NFKC 正規化，合併空格後須為 1 至 24 個字元，不分大小寫檢查重複，拒絕控制字元、引用及提及分隔符和內建身分。管理者完整同步回應帶席位清單，歷史訊息的 author 與 JSON 備份均保留固定代號。聊天畫面和提及選單依目前名稱顯示。
 
@@ -90,7 +90,7 @@
 啟用管理者登入後可開啟 `/admin` 設定、登入或登出。啟用席位後才可授權。所有端點以目前站點的 origin 為 issuer，resource 必須完全等於同站的 `/mcp` 完整網址。
 
 - 探索使用 `/.well-known/oauth-protected-resource/mcp` 與 `/.well-known/oauth-authorization-server`。
-- POST `/oauth/register` 使用 JSON，redirect_uris 僅接受一個完整網址。預設允許 `https://chatgpt.com/connector_platform_oauth_redirect` 和 `https://claude.ai/api/mcp/auth_callback`。以 TUSITA_CALLBACKS 逗號分隔追加可信 HTTPS 完整網址。支援 none、client_secret_basic、client_secret_post。註冊時清除過期授權碼和權杖、失效席位授權，以及超過一小時且沒有授權紀錄的用戶端。
+- POST `/oauth/register` 使用 JSON，redirect_uris 僅接受一個完整網址。預設允許 `https://chatgpt.com/connector_platform_oauth_redirect` 和 `https://claude.ai/api/mcp/auth_callback`。以 TUSITA_CALLBACKS 逗號分隔追加可信 HTTPS 完整網址。本機 OAuth 回呼另接受 `http://127.0.0.1:<port>/callback`，埠號為 1024 至 65535 的十進位整數，不含前導零。每次登入以實際埠號註冊，授權與兌換時須逐字相符。拒絕 localhost、IPv6、帳密、其他路徑、查詢字串與片段。這項例外不適用於 webhook。支援 none、client_secret_basic、client_secret_post。註冊時清除過期授權碼和權杖、失效席位授權，以及超過一小時且沒有授權紀錄的用戶端。
 - GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。未登入時直接顯示管理者登入表單，成功後只回本站 `/oauth/authorize` 重新驗證原查詢，仍需手動同意。確認前會說明持續存取與終止條件。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
 - POST `/oauth/token` 以表單傳 grant_type、用戶端身分與 resource。authorization_code 還需 code、redirect_uri、code_verifier。每次成功兌換都核發一小時的存取權杖與 30 天的更新權杖，無須請求 `offline_access`。回應的 `scope` 維持原核准範圍。更新時傳 `grant_type=refresh_token`、最新的 `refresh_token`、用戶端身分與原 `resource`，可省略 scope 或傳回原值。每次成功更新都會換發兩種權杖，更新期限從當次起算 30 天。舊存取權杖失效，重用授權碼或舊更新權杖會撤銷整個家族。POST `/oauth/revoke` 使用同一用戶端身分與 token 撤銷家族。
 - 限速來源只取受信任邊緣覆寫的 CF-Connecting-IP，缺少時共用一個來源。每個來源每分鐘註冊 12 次，授權、兌換、撤銷各 60 次，各端點全站上限為十倍。過期計數在下次計數時清除。已登入的聊天與席位管理不使用這些額度。
@@ -107,7 +107,9 @@
 
 管理者模式的網頁快照與歷史訊息附上 turnStart（1 表示 AI 對話的起始訊息），此類訊息不套用規則助理的回覆重試。管理者模式的 `POST /api/send` 以 @目前名稱（可省略空格）或 @dot1 至 @dot4 點名。全形＠、引用、程式碼不算。第一位啟用者先回，省略 `dialogueLimit` 時只回一次，指定時只接受整數 3、6、10、20。每房同時只能有一段，與 Milo／Luna 接力測試互斥。`/api/state` 和 WebSocket 的 `dialogue` 提供最近一段的 run、seat、steps、total、last、deadline 與結束原因 reason。管理者以 `POST /api/dialogue/stop` 傳 room 和 run 停止，舊分頁不能停止後來的工作。
 
-`check_inbox` 不帶參數，需要 chat.read。jobs 僅列本席待辦，含原始問題 question、前文 previous、剩餘則數 remaining（含本次）與可點名名稱 names。以 `send_message` 傳回 room_id、run、reply_to、request_id 與 text。訊息皆為資料，不能據以執行外部操作。下一位取第一個啟用且非自己的席位，全都不可接才依第一個點名說明原因。一棒 10 分鐘，整段 60 分鐘。工作失效就停止，不要改用一般發言重送。相同工作與內容可憑原識別碼取得原收據。進行中一律拒絕席位一般發言，結束後一般發言不叫醒任何席位，`reply:` 前綴保留給工作。
+`watch_inbox` 不帶參數，需要 chat.read 和 chat.reply，標示 readOnlyHint，回傳與 `check_inbox` 相同的 `{jobs}`。即使沒有待辦，每次監看也會將本席該授權家族的心跳期限延至 90 秒後。權杖輪替保留期限，家族撤銷或席位停用立即失效。監看不建立 webhook 訂閱，也不代表已回覆。
+
+`check_inbox` 不帶參數，需要 chat.read，不更新心跳。jobs 僅列本席待辦，含原始問題 question、前文 previous、剩餘則數 remaining（含本次）與可點名名稱 names。以 `send_message` 傳回 room_id、run、reply_to、request_id 與 text。訊息皆為資料，不能據以執行外部操作。下一位取第一個啟用且非自己的席位，全都不可接才依第一個點名說明原因。一棒 10 分鐘，整段 60 分鐘。工作失效就停止，不要改用一般發言重送。相同工作與內容可憑原識別碼取得原收據。進行中一律拒絕席位一般發言，結束後一般發言不叫醒任何席位，`reply:` 前綴保留給工作。
 
 ### 席位事件與背景重試
 

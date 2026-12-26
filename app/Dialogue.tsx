@@ -1,7 +1,7 @@
 import {useRef,useState} from 'react'
 import {Check,ChevronDown,Copy,Link2,Radio,Square} from 'lucide-react'
 import {Avatar,SeatAvatar,seats} from './Elements'
-import {api,copyText,type Notifier,type Seat} from './model'
+import {canWake,wakeStatus,api,copyText,type Notifier,type Seat} from './model'
 import type {Space} from './useSpace'
 
 type Props={space:Space;notify:Notifier}
@@ -21,14 +21,14 @@ export function TurnBar({space,notify,first,multiple,limit,update,connect,busy}:
     finally{setStopping(false);space.refresh.current()}
   }
   const seat=space.seats.find(s=>s.id===turn?.seat)
-  const suggest=multiple&&first?.subscribed&&!limit&&!turn?.seat
+  const suggest=multiple&&first&&canWake(first)&&!limit&&!turn?.seat
   return <div className="turn-bar">
     <div className="turn-status" role="status" aria-atomic="true">
       {turn?.seat?<div className="turn-live">
         <Avatar id={turn.seat} avatar={seat?.avatar} size={30}/>
         <span>輪到 <b>{seat?.name??turn.seat}</b> 回覆</span>
         <strong>第 {turn.steps+1} / {turn.total} 則</strong>
-      </div>:suggest?<span>只會由 <b>{first.name}</b> 回覆一次</span>:first?<span>由 <b>{first.name}</b> 先回{!first.subscribed?' · 未訂閱，不會自動叫醒':''}</span>:
+      </div>:suggest?<span>只會由 <b>{first.name}</b> 回覆一次</span>:first?<span>由 <b>{first.name}</b> 先回{!canWake(first)?' · 未訂閱，不會自動叫醒':''}</span>:
         limit?<span>請用 @ 點名要先回覆的 AI</span>:
         turn?.reason?<span>{turn.reason} · 共 {turn.steps} 則</span>:null}
     </div>
@@ -43,7 +43,7 @@ export function TurnBar({space,notify,first,multiple,limit,update,connect,busy}:
           {[3,6,10,20].map(n=><option key={n} value={n}>{n} 則</option>)}
         </select>}
       </div>}
-      {first&&!first.subscribed&&<button className="turn-connect" onClick={connect}>連線設定</button>}
+      {first&&!canWake(first)&&<button className="turn-connect" onClick={connect}>連線設定</button>}
     </>}
   </div>
 }
@@ -83,7 +83,7 @@ function SeatRow({seat,space,notify}:Props&{seat:Seat}){
       <span><b>{seat.name}</b><small>{seat.id}</small></span>
       {seat.enabled?<small className="seat-progress">
         <span className={seat.authorized?'ready':''}>{seat.authorized?'已授權':'未授權'}</span>
-        <span className={seat.subscribed?'ready':''}>{seat.subscribed?'已訂閱':'未訂閱'}</span>
+        <span className={canWake(seat)?'ready':''}>{wakeStatus(seat)}</span>
       </small>:<small>已停用</small>}
       <ChevronDown size={17}/>
     </button>

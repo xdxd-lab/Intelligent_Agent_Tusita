@@ -3,6 +3,8 @@ import type { Msg as StoredMessage, Room } from '../worker/core'
 import type { Seat } from '../worker/seats'
 export type Msg=StoredMessage & {seatName?:string;seatAvatar?:string;quoteName?:string}
 export type { Seat, Room }
+export const canWake=(seat:Seat)=>!!(seat.subscribed||seat.watching)
+export const wakeStatus=(seat:Seat)=>seat.watching?(seat.subscribed?'已訂閱、監看中':'監看中'):seat.subscribed?'已訂閱':'未訂閱'
 export const bots = ['milo', 'luna']
 export const names: Record<string, string> = { milo: 'Milo', luna: 'Luna', assistant: 'AI 助理', you: '我', dot: 'Dot' }
 const timeFormat=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})

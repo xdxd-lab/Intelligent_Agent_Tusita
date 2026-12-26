@@ -12,6 +12,9 @@ type Client={id:string;redirect:string;method:string;secret_hash:string|null}
 const invalid=(error='invalid_request',status=400)=>replyJson({error},status)
 function allowed(env:Cloudflare.Env,uri:string){
   if(callbacks.includes(uri))return true
+  // Match the original string, before URL parsing can normalize hosts or paths.
+  const port=/^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})\/callback$/.exec(uri)?.[1]
+  if(port)return Number(port)>=1024&&Number(port)<=65535
   if(!env.TUSITA_CALLBACKS?.split(',').map(x=>x.trim()).includes(uri))return false
   try{
     const u=new URL(uri)

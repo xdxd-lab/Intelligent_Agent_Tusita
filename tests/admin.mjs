@@ -17,7 +17,7 @@ function fixture(t){
     method:data?'POST':'GET',headers:{'content-type':'application/json',cookie,...(source?{origin:source}:{})},
     body:data?JSON.stringify(data):undefined
   }),env,{waitUntil(){}})
-  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion','0006_image_previews'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
+  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion','0006_image_previews','0007_inbox_watches'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
   return {call,env,db,sql,migrate}
 }
 
@@ -39,6 +39,7 @@ test('upgrade 0004 with a published file, reclaim its quota and preserve the ori
   const before=existing()
   assert.equal(before.length,1)
   sql.exec(readFileSync(new URL('../drizzle/0006_image_previews.sql',import.meta.url),'utf8'))
+  sql.exec(readFileSync(new URL('../drizzle/0007_inbox_watches.sql',import.meta.url),'utf8'))
   assert.deepEqual(existing(),before)
   const access=adminAccess(session)
   assert.equal((await readFile(db,access,id)).bytes.toString(),'a')
@@ -135,7 +136,7 @@ test('only the administrator can manage seats, normalize names and invalidate gr
   const results=await Promise.all([edit({name:'小鹿'}),edit({name:'小鹿'},'dot2')])
   assert.deepEqual(results.map(x=>x.status).sort(),[200,400])
   assert.equal((await edit({name:'小晴',enabled:true,avatar:'pink'})).status,200)
-  assert.deepEqual((await list())[0],{id:'dot1',name:'小晴',enabled:true,avatar:'pink',authorized:false,subscribed:false})
+  assert.deepEqual((await list())[0],{id:'dot1',name:'小晴',enabled:true,avatar:'pink',authorized:false,subscribed:false,watching:false})
   const generation=()=>sql.prepare("SELECT generation n FROM seats WHERE id='dot1'").get().n
   const first=generation()
   assert.equal((await edit({revoke:true})).status,200)
@@ -314,4 +315,15 @@ test('image preview validation, quota, publication, deletion and scheduled expir
   await attachmentApi(db,new Request(origin+'/api/attachments/'+id+'?message='+msg.id,{method:'DELETE'}),session,id)
   assert.equal(chunks(),0)
   await assert.rejects(readFile(db,seat,id,mcpLimit),{status:404})
+})
+
+test('OAuth accepts only canonical IPv4 loopback callbacks on unprivileged ports',async t=>{
+  const {call,migrate}=fixture(t)
+  migrate()
+  const register=host=>call('/oauth/register',{redirect_uris:['http://'+host]})
+  for(const port of [1024,65535])assert.equal((await register('127.0.0.1:'+port+'/callback')).status,201)
+  for(const uri of ['localhost:8080/callback','[::1]:8080/callback','user:pass@127.0.0.1:8080/callback',
+    ...['1023','65536','01024'].map(p=>'127.0.0.1:'+p+'/callback'),
+    ...['callback?x','callback#x','other','a/../callback'].map(p=>'127.0.0.1:8080/'+p)])
+    assert.equal((await register(uri)).status,400,uri)
 })
