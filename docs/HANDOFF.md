@@ -6,6 +6,14 @@
 
 執行 verify 後，另以 `node --test tests/oauth-browser.mjs` 驗證 Chromium 設定、登入、授權、兌換與登出。環境須提供 playwright-core 和 Chromium，可用 PLAYWRIGHT_MODULE、CHROMIUM_PATH 指定本機安裝位置。若要保留截圖，設定 TUSITA_SCREENSHOTS 指向儲存庫外的目錄。
 
+### OAuth 持續授權
+
+授權碼兌換一律核發更新權杖，即使只要求 chat.read 或 chat.read chat.reply。無需資料庫遷移。舊版只取得存取權杖的用戶端要重新授權一次。更新權杖每次使用後輪替，既有訂閱按授權家族判斷有效性，另依自己的期限續訂。
+
+嚴格撤銷沒有寬限期。若伺服器已完成輪替但更新回應遺失，再用舊更新權杖重試會撤銷整個授權家族，該席須重新授權並確認訂閱。用戶端應將同一份授權的更新請求序列化，成功後立即一起保存新權杖。
+
+tests/worker.mjs 在隔離的 workerd 內推進時間，第 45 分鐘續訂、第 59 分鐘開始對話、第 61 分鐘確認舊權杖失效，更新後繼續原工作並驗證續訂。回呼只使用本機攔截。
+
 ### 訊息附件
 
 worker/attachments.ts 把檔案分為 384 KiB 原始區塊，每塊以 512 KiB 以內的 base64 文字儲存。容量以原始檔大小計算，實際 D1 另有編碼及索引開銷。每次發布用同一筆 D1 batch 取得 claim、寫入訊息並依序綁定附件，對話與事件同批推進。未發布額度按席位合計，讀取權限按授權系列隔離。瀏覽器驗收與截圖沿用 tests/oauth-browser.mjs。

@@ -51,7 +51,9 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  assert.equal(meta.token_endpoint,origin+'/oauth/token')
  const protectedResource=await call('/.well-known/oauth-protected-resource/mcp')
  assert.equal(protectedResource.status,200)
- assert.equal((await protectedResource.json()).authorization_servers[0],origin)
+ const discovery=await protectedResource.json()
+ assert.equal(discovery.authorization_servers[0],origin)
+ assert.deepEqual(discovery.scopes_supported,['chat.read','chat.reply'])
  const badDcr=await call('/oauth/register','POST',JSON.stringify({redirect_uris:['https://evil.invalid/cb'],token_endpoint_auth_method:'none'}),{'content-type':'application/json'})
  assert.ok(badDcr.status>=400&&badDcr.status<500)
  const redirectUri='https://client.invalid/callback'
@@ -121,7 +123,10 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
   const oneTimeCode=new URL(approved.headers.get('location')).searchParams.get('code')
   const response=await form({grant_type:'authorization_code',client_id:client,code:oneTimeCode,redirect_uri:redirectUri,code_verifier:pkce,resource})
   assert.equal(response.status,200)
-  return (await response.json()).access_token
+  const grant=await response.json()
+  assert.equal(grant.scope,requestedScope)
+  assert.ok(grant.refresh_token)
+  return grant.access_token
  }
  const readAccess=await mint('dot1','chat.read')
  assert.ok(Array.isArray(await payload(await mcp(readAccess,'list_rooms'))))

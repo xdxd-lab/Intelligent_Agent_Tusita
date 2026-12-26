@@ -167,11 +167,19 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  const setupCode=randomUUID(),password=randomUUID(),redirect_uri='https://client.invalid/callback'
  const ids=['dot1','dot2','dot3','dot4']
  const urls=ids.map(id=>'https://events.openai.com/'+id)
- const events=[],tokens=[],keys=ids.map(()=>randomBytes(32))
+ const events=[],tokens=[],refreshTokens=[],subscriptions=[],keys=ids.map(()=>randomBytes(32))
  let status=200,verification='ok'
  const instance=offlineWorker({
   modules:[
-   {type:'ESModule',path:'turn-entry.js',contents:entry.replace('const pending=[]',`
+   {type:'ESModule',path:'turn-entry.js',contents:entry.replace('export default',`
+    const now=Date.now
+    let offset=0
+    Date.now=()=>now()+offset
+    export default`).replace('const pending=[]',`
+    if(new URL(req.url).pathname==='/clock'){
+      offset=Number(new URL(req.url).searchParams.get('minutes'))*60000
+      return new Response('ok')
+    }
     if(new URL(req.url).pathname==='/tick'){await app.scheduled({},env);return new Response('ok')}
     const pending=[]`)},
    ...readdirSync(new URL('../worker/',import.meta.url)).filter(f=>f.endsWith('.ts')).map(f=>'worker/'+f)
@@ -225,15 +233,21 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
   assert.ok((await send('/api/seats',{id:seat,enabled:true})).ok)
   const code_verifier=randomBytes(32).toString('base64url')
   const approved=await send('/oauth/authorize',new URLSearchParams({client_id,redirect_uri,resource,
-   scope:'chat.read chat.reply offline_access',state:randomUUID(),response_type:'code',seat,allow:'yes',
+   scope:'chat.read chat.reply',state:randomUUID(),response_type:'code',seat,allow:'yes',
    code_challenge_method:'S256',code_challenge:createHash('sha256').update(code_verifier).digest('base64url')}))
   assert.equal(approved.status,303)
   const code=new URL(approved.headers.get('location')).searchParams.get('code')
   const token=await send('/oauth/token',new URLSearchParams({grant_type:'authorization_code',code,client_id,resource,redirect_uri,code_verifier}))
-  tokens.push((await token.json()).access_token)
+  const issued=await token.json()
+  assert.equal(issued.scope,'chat.read chat.reply')
+  assert.equal(issued.expires_in,3600)
+  assert.ok(issued.refresh_token)
+  tokens.push(issued.access_token)
+  refreshTokens.push(issued.refresh_token)
   assert.ok(tokens[i])
   assert.equal((await mcp(i,'events/list')).result.events[0].name,'turn.ready')
   const {result}=await sub(i)
+  subscriptions.push(result.id)
   assert.ok(result.id&&Date.parse(result.refreshBefore)<=Date.now()+3600000)
  }
  const roster=async()=> (await (await instance.dispatchFetch(origin+'/api/seats',{headers:{cookie}})).json()).seats
@@ -243,6 +257,12 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  }
  for(verification of ['wrong','large','redirect'])assert.equal((await sub(0)).error.code,-32015)
  verification='ok'
+ // Subscription and token clocks are independent. Renew at minute 45,
+ // then leave the first turn pending across access-token expiry.
+ const advance=async minutes=>assert.ok((await instance.dispatchFetch(origin+'/clock?minutes='+minutes)).ok)
+ await advance(45)
+ for(const i of ids.keys())assert.equal((await sub(i)).result.id,subscriptions[i])
+ await advance(59)
  const old=keys[0]
  keys[0]=randomBytes(32)
  assert.ok((await sub(0)).result.id)
@@ -250,6 +270,25 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  const run=await ask()
  assert.ok(run)
  assert.equal(events[0].signed[1],events[0].sign(old))
+ await advance(61)
+ const expired=await send('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'check_inbox',arguments:{}}},
+   {authorization:'Bearer '+tokens[0]})
+ assert.equal(expired.status,401)
+ assert.doesNotMatch(expired.headers.get('www-authenticate'),/offline_access/)
+ assert.ok((await roster()).every(s=>s.subscribed))
+ for(const i of ids.keys()){
+  const rotated=await send('/oauth/token',new URLSearchParams({grant_type:'refresh_token',client_id,resource,
+   refresh_token:refreshTokens[i],...(i===0?{scope:'chat.read chat.reply'}:{})}))
+  assert.equal(rotated.status,200)
+  const next=await rotated.json()
+  assert.equal(next.scope,'chat.read chat.reply')
+  assert.ok(next.refresh_token&&next.refresh_token!==refreshTokens[i])
+  assert.ok(next.access_token&&next.access_token!==tokens[i])
+  tokens[i]=next.access_token
+  refreshTokens[i]=next.refresh_token
+ }
+ assert.ok((await roster()).every(s=>s.subscribed))
+ assert.equal((await sub(0)).result.id,subscriptions[0])
  // The simulated seats react only to webhooks. No browser polls the room.
  let last=run
  for(let n=0;n<10;n++){
@@ -309,6 +348,14 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  assert.equal((await roster())[0].subscribed,false)
  assert.ok((await sub(1,urls[1],true)).result)
  await send('/oauth/revoke',new URLSearchParams({client_id,token:tokens[2]}))
+ // A subscription with time left cannot outlive its last usable credential.
+ assert.equal((await roster())[1].subscribed,false)
+ assert.equal((await sub(1)).result.id,subscriptions[1])
+ assert.equal((await roster())[1].subscribed,true)
+ await store.prepare("UPDATE oauth_tokens SET expires=0 WHERE seat='dot2'").run()
+ assert.equal((await roster())[1].subscribed,false)
+ assert.equal((await send('/oauth/token',new URLSearchParams({grant_type:'refresh_token',client_id,resource,
+   refresh_token:refreshTokens[1]}))).status,400)
  await send('/api/seats',{id:'dot4',revoke:true})
  assert.ok((await roster()).every(s=>!s.subscribed))
  await tick()

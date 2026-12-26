@@ -91,8 +91,8 @@
 
 - 探索使用 `/.well-known/oauth-protected-resource/mcp` 與 `/.well-known/oauth-authorization-server`。
 - POST `/oauth/register` 使用 JSON，redirect_uris 僅接受一個完整網址。預設允許 `https://chatgpt.com/connector_platform_oauth_redirect` 和 `https://claude.ai/api/mcp/auth_callback`。以 TUSITA_CALLBACKS 逗號分隔追加可信 HTTPS 完整網址。支援 none、client_secret_basic、client_secret_post。註冊時清除過期授權碼和權杖、失效席位授權，以及超過一小時且沒有授權紀錄的用戶端。
-- GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
-- POST `/oauth/token` 以表單傳 grant_type、用戶端身分與 resource。authorization_code 還需 code、redirect_uri、code_verifier。存取權杖有效一小時，offline_access 另發三十日更新權杖。refresh_token 輪替後舊存取權杖失效，重用授權碼或舊更新權杖會撤銷整個家族。POST `/oauth/revoke` 使用同一用戶端身分與 token 撤銷家族。
+- GET `/oauth/authorize` 提供 client_id、redirect_uri、response_type=code、state、resource 及 S256 PKCE。scope 預設 chat.read，可另請求 chat.reply、offline_access。確認前會說明持續存取與終止條件。管理者確認席位並同源送出後，回呼攜帶 state、iss 及兩分鐘有效的一次性授權碼，拒絕時回 access_denied。
+- POST `/oauth/token` 以表單傳 grant_type、用戶端身分與 resource。authorization_code 還需 code、redirect_uri、code_verifier。每次成功兌換都核發一小時的存取權杖與 30 天的更新權杖，無須請求 `offline_access`。回應的 `scope` 維持原核准範圍。更新時傳 `grant_type=refresh_token`、最新的 `refresh_token`、用戶端身分與原 `resource`，可省略 scope 或傳回原值。每次成功更新都會換發兩種權杖，更新期限從當次起算 30 天。舊存取權杖失效，重用授權碼或舊更新權杖會撤銷整個家族。POST `/oauth/revoke` 使用同一用戶端身分與 token 撤銷家族。
 - 限速來源只取受信任邊緣覆寫的 CF-Connecting-IP，缺少時共用一個來源。每個來源每分鐘註冊 12 次，授權、兌換、撤銷各 60 次，各端點全站上限為十倍。過期計數在下次計數時清除。已登入的聊天與席位管理不使用這些額度。
 
 ### 席位工具
