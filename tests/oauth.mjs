@@ -217,6 +217,7 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  assert.deepEqual(delta.messages,[])
  assert.deepEqual(delta.deletedFiles,[max.id])
  assert.equal(delta.fileCursor,before.fileCursor+1)
+ for(const dialogueLimit of [1,99,101,'100'])assert.equal((await human('send',{key:'bad-limit',text:'@Dot1你好',dialogueLimit})).status,400)
  const ask=()=>human('send',{key:'turn-1',text:'@Dot1你好',dialogueLimit:3,attachments:[oneFile.id]})
  const starts=await Promise.all([ask(),ask()])
  const [one,two]=await Promise.all(starts.map(r=>r.json()))

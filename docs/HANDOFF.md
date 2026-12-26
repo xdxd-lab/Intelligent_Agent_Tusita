@@ -2,7 +2,7 @@
 
 ## 管理者登入與席位
 
-預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001、0002、0003、0004、0005、0006 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位在「連線設定」啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
+預設仍用原模式。啟用前請依 [API 契約](API.md) 依序追加 0001 至 0008 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位在「連線設定」啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
 
 執行 verify 後，另以 `node --test tests/oauth-browser.mjs` 驗證 Chromium 設定、登入、授權、兌換與登出。環境須提供 playwright-core 和 Chromium，可用 PLAYWRIGHT_MODULE、CHROMIUM_PATH 指定本機安裝位置。若要保留截圖，設定 TUSITA_SCREENSHOTS 指向儲存庫外的目錄。
 
@@ -25,6 +25,8 @@ worker/attachments.ts 把原檔分為 384 KiB 區塊，每塊以 512 KiB 以內�
 本機 `wrangler dev` 帶 assets 時，`/cdn-cgi/handler/scheduled` 會回 500 且不進入程式，移除 assets 設定才會觸發。PM 已確認產物本身的 scheduled 正常。
 
 ### 自動對話
+
+「持續」就是 total=100，不另設模式。100 則與 60 分鐘都由 worker/turns.ts 強制，畫面只負責說明。收件匣對持續對話附上 note，橋接轉述時略去剩餘則數，避免 AI 為了湊滿或收尾而改變對話。SQLite 不能直接改 CHECK，所以 0008 重建 dialogues 與參照它的 turn_outbox，既有對話、待送事件、索引與觸發器都保留。升級時先套用 0008 再換程式，舊程式也能使用新表。
 
 worker/turns.ts 以 D1 批次同時保存收據、訊息、目前工作與待送事件。worker/events.ts 負責驗證與投遞。新增工作後立即投遞，排程與即送共用條件式租約，沒有開啟網頁也會補送。開發時在 tests/worker.mjs 模擬排程與外部回呼，正式環境需另確認每分鐘排程已生效。詳見 [席位事件](API.md#席位事件與背景重試)。
 
