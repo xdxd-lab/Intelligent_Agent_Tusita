@@ -88,6 +88,7 @@
   color:light-dark(#fff,#25293c);box-shadow:0 3px 18px #07092529;
   animation:surface var(--surface-time) var(--ease);pointer-events:none;
 }
+.write-area>.toast{position:absolute;bottom:100%;max-width:calc(100% - 24px)}
 .toast svg{color:light-dark(#70e3c4,#157256)}
 .toast.error svg{color:light-dark(#ffab9a,#ba3331)}
 .seat-preview{

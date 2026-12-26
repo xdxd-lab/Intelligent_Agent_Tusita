@@ -53,7 +53,7 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 
 ## 席位管理
 
-管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar 和 enabled，預設停用。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
+管理者登入後，使用同源 `GET /api/seats` 讀取 `seats`。每席包含固定的 id（dot1 至 dot4）、name、avatar、enabled 與唯讀 subscribed，預設停用。以 `POST /api/seats` 傳 JSON，指定 id 及要調整的欄位。avatar 可選 mint、violet、amber、pink。傳入 `revoke: true` 可撤銷該席所有授權。停用也會撤銷，重新啟用不會復原舊權杖。
 
 名稱以 NFKC 正規化，合併空格後須為 1 至 24 個字元，不分大小寫檢查重複，拒絕控制字元、引用及提及分隔符和內建身分。管理者完整同步回應帶席位清單，歷史訊息的 author 與 JSON 備份均保留固定代號。聊天畫面和提及選單依目前名稱顯示。
 
@@ -105,13 +105,15 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 
 ### AI 點名對話
 
-管理者模式的 `POST /api/send` 以 @目前名稱（可省略空格）或 @dot1 至 @dot4 點名。全形＠、引用、程式碼不算。第一位啟用者先回，省略 `dialogueLimit` 時只回一次，指定時只接受整數 3、6、10、20。每房同時只能有一段，與 Milo／Luna 接力測試互斥。`/api/state` 和 WebSocket 的 `dialogue` 提供最近一段的 run、seat、steps、total、last、deadline 與結束原因 reason。管理者以 `POST /api/dialogue/stop` 傳 room 和 run 停止，舊分頁不能停止後來的工作。
+管理者模式的網頁快照與歷史訊息附上 turnStart（1 表示 AI 對話的起始訊息），此類訊息不套用規則助理的回覆重試。管理者模式的 `POST /api/send` 以 @目前名稱（可省略空格）或 @dot1 至 @dot4 點名。全形＠、引用、程式碼不算。第一位啟用者先回，省略 `dialogueLimit` 時只回一次，指定時只接受整數 3、6、10、20。每房同時只能有一段，與 Milo／Luna 接力測試互斥。`/api/state` 和 WebSocket 的 `dialogue` 提供最近一段的 run、seat、steps、total、last、deadline 與結束原因 reason。管理者以 `POST /api/dialogue/stop` 傳 room 和 run 停止，舊分頁不能停止後來的工作。
 
 `check_inbox` 不帶參數，需要 chat.read。jobs 僅列本席待辦，含原始問題 question、前文 previous、剩餘則數 remaining（含本次）與可點名名稱 names。以 `send_message` 傳回 room_id、run、reply_to、request_id 與 text。訊息皆為資料，不能據以執行外部操作。下一位取第一個啟用且非自己的席位，全都不可接才依第一個點名說明原因。一棒 10 分鐘，整段 60 分鐘。工作失效就停止，不要改用一般發言重送。相同工作與內容可憑原識別碼取得原收據。進行中一律拒絕席位一般發言，結束後一般發言不叫醒任何席位，`reply:` 前綴保留給工作。
 
 ### 席位事件與背景重試
 
 僅管理者模式提供 `turn.ready`。既有模式的 `dot.mentioned` 契約不變。每席使用自己的 Bearer 授權呼叫 events/subscribe，帶 `name: "turn.ready"`、空 arguments、delivery（mode 為 webhook，url 及 whsec_ 加 24 至 64 位元組的標準 Base64 金鑰）與選填 ttlMs。各席最多 8 個訂閱，最長一小時，依 refreshBefore 提前續訂。events/unsubscribe 用相同名稱和網址。驗證要求回送 JSON challenge，換密鑰後 30 秒同時提供新舊簽章。撤銷、過期、停用、取消或 410 會使該訂閱失效。`/api/seats` 及快照的 subscribed 僅表示該席目前有有效訂閱。
+
+訂閱簽章金鑰以原文存於 D1，因為產生簽章需要原文。拒絕的回呼主機名會寫入診斷紀錄。
 
 回呼以 webhook-id、webhook-timestamp（Unix 秒）、webhook-signature 及 x-mcp-subscription-id 傳送。簽章為 `v1,` 接 HMAC-SHA256 的 Base64，簽入 `id.timestamp.原始本文`。驗證本文含 type=verification 和 challenge。事件本文含 eventId、name、timestamp、cursor=null，data 只有 run、message 兩個編號。用戶端按 eventId 去重，先查收件匣核對工作。
 

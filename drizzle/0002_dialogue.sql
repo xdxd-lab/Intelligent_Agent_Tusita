@@ -28,9 +28,10 @@ CREATE TABLE turn_outbox (
 --> statement-breakpoint
 CREATE INDEX turn_due ON turn_outbox(due);
 --> statement-breakpoint
+-- Keep whitespace before CASE so Wrangler tracks its END separately from the trigger END.
 CREATE TRIGGER cancel_seat AFTER UPDATE OF enabled,generation ON seats
 WHEN NEW.enabled=0 OR NEW.generation<>OLD.generation BEGIN
-  UPDATE dialogues SET seat=NULL,reason=CASE WHEN NEW.enabled=0 THEN '輪到的席位已停用' ELSE '輪到的席位已撤銷授權' END
+  UPDATE dialogues SET seat=NULL,reason = CASE WHEN NEW.enabled=0 THEN '輪到的席位已停用' ELSE '輪到的席位已撤銷授權' END
     WHERE seat=NEW.id;
   DELETE FROM turn_subscriptions WHERE seat=NEW.id;
 END;

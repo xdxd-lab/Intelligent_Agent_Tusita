@@ -167,6 +167,7 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  assert.equal(stop.status,200)
  const snap=await (await call('/api/state','GET',undefined,{cookie})).json()
  assert.match(snap.dialogue.reason,/停止/)
+ assert.equal(snap.messages.find(m=>m.id===run).turnStart,1)
  assert.equal(snap.messages.filter(m=>m.id>run).length,snap.dialogue.steps)
  assert.deepEqual(await jobs(issued.access_token),[])
  const late=await write(secondAccess,{...replyArgs,request_id:'late'})

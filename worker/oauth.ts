@@ -68,10 +68,14 @@ async function form(request:Request){
 async function loginPage(request:Request,env:Cloudflare.Env){
   const registered=!!await env.DB.prepare('SELECT 1 FROM administrator').first()
   const title=registered?'管理者登入':'初次設定'
+  function showForm(error=''){
+    return page(title,(error?'<p role="alert">'+escape(error)+'</p>':'')+
+      '<form method="post">'+(registered?'':'<label>一次性設定碼<input name="setupCode" type="password" required autocomplete="off"></label>')+
+      '<label>管理者密碼'+(registered?'':'（至少 12 字）')+'<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="'+(registered?'current':'new')+'-password"></label><button>'+title+'</button></form>')
+  }
   if(request.method==='GET'){
     if(await sessionKey(request,env.DB))return page('已登入','<a href="/">回到聊天</a><form method="post"><button name="logout" value="yes">登出</button></form>')
-    return page(title,'<form method="post">'+(registered?'':'<label>一次性設定碼<input name="setupCode" type="password" required autocomplete="off"></label>')+
-      '<label>管理者密碼<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="'+(registered?'current':'new')+'-password"></label><button>'+title+'</button></form>')
+    return showForm()
   }
   const data=await form(request)
   const mode=data.has('logout')?'logout':data.has('setupCode')?'setup':'login'
@@ -79,7 +83,8 @@ async function loginPage(request:Request,env:Cloudflare.Env){
   headers.delete('content-length')
   headers.set('content-type','application/json')
   const result=await admin(new Request(request.url,{method:'POST',headers,body:JSON.stringify(Object.fromEntries(data))}),env,'/api/admin/'+mode)
-  if(!result.ok)return page('無法完成操作','<p>請檢查輸入內容，或稍後再試。</p><a href="/admin">回到登入</a>')
+  if(!result.ok)return showForm(result.status===429?'嘗試次數過多，請稍後再試。':
+    registered?'無法登入，請檢查密碼。':'設定失敗，請確認一次性設定碼及密碼長度（12 至 256 字）。')
   const redirect=new Headers({'Cache-Control':'no-store',Location:mode==='login'?'/':'/admin'})
   const set=result.headers.get('set-cookie')
   if(set)redirect.set('set-cookie',set)

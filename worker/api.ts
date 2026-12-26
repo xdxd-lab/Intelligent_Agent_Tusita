@@ -169,7 +169,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
       return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db,true) : undefined))
     }
     const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
-    return json(await history(db, id, before))
+    return json(await history(db, id, before, undefined, enabled))
   } catch (error) {
     if (error instanceof InputError) return json({error:error.message}, error.status)
     console.error('Tusita request failed', path)
