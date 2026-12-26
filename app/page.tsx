@@ -5,7 +5,7 @@ import {
   Radio, SlidersHorizontal, Plus, Plug, Activity, MessageCircle, UsersRound,
   WifiOff, Palette, CircleHelp, Settings2
 } from 'lucide-react'
-import { Avatar, Dialog, IconButton, RoomIcon, Toast, type Notice } from './Elements'
+import { Avatar, Dialog, IconButton, RoomIcon, type Notice } from './Elements'
 import { Composer, type Writer } from './Composer'
 import { BotUsage, StatusSettings } from './StatusLine'
 import { Thread, MessageInfo } from './Thread'
@@ -201,6 +201,8 @@ export default function Page(){
     result:<Result space={space}/>,
     message:selectedMsg&&<MessageInfo message={selectedMsg} notify={notify} quote={quote}/>
   }
+  const participants=space.seats.filter(s=>s.enabled)
+  const roster=participants.map(s=>s.name+(s.subscribed?' 已訂閱':' 未訂閱')).join(' · ')
   const panelClosed=hidden||narrow
   const label=selected?.label||(transport==='離線'?'聊天室讀取失敗':'正在讀取聊天室')
   return <div className={'app'+(slim?' slim-nav':'')+(hidden?' hide-panel':'')}>
@@ -219,17 +221,20 @@ export default function Page(){
             {dm&&<BotUsage id={id}/>}
           </h1>
           <div className="subtitle">
-            <i className={'status '+(online?'ok':transport==='離線'?'bad':'')}/>
-            {online?dm?'測試 Bot（固定回覆）':running?'接力中 · '+selected?.steps+' / '+selected?.total+' 則':'Milo、Luna 在線':transport==='離線'?'離線 · 正在重連':'正在連線'}
+            {online&&roster&&!running?<span className="seat-subtitle" title={roster}>{roster}</span>:<>
+              <i className={'status '+(online?'ok':transport==='離線'?'bad':'')}/>
+              {online?dm?'測試 Bot（固定回覆）':running?'接力中 · '+selected?.steps+' / '+selected?.total+' 則':'Milo、Luna 在線':transport==='離線'?'離線 · 正在重連':'正在連線'}
+            </>}
           </div>
         </div>
         <div className="actions">
-          <button className="participants" aria-label="房間裡的 Bot" title="房間裡的 Bot" onClick={()=>open('members')}>
+          <button className="participants" aria-label="房間裡的 Bot" title={roster||'房間裡的 Bot'} onClick={()=>open('members')}>
             {(dm?[id]:bots).map(b=><Avatar key={b} id={b} size={31}/>)}
+            {participants.map(s=><Avatar key={s.id} id={s.id} avatar={s.avatar} size={31}/>)}
           </button>
           <IconButton label="搜尋訊息" aria-pressed={search} onClick={()=>setSearch(!search)}><Search/></IconButton>
           <IconButton label="匯出對話" disabled={!space.log.length} onClick={()=>open('export')}><Download/></IconButton>
-          <IconButton label={narrow?'自動對話測試':hidden?'展開測試面板':'收合測試面板'} className="panel-toggle"
+          <IconButton label={narrow?'接力測試':hidden?'展開測試面板':'收合測試面板'} className="panel-toggle"
             onClick={togglePanel} aria-expanded={!panelClosed||layer==='right'}>
             <span className="wide-toggle">{hidden?<PanelRightOpen/>:<PanelRightClose/>}</span><SlidersHorizontal className="narrow-toggle"/>
             {panelClosed&&running&&<i className="unread"/>}
@@ -240,18 +245,17 @@ export default function Page(){
         <WifiOff size={16}/>連線中斷，草稿會留在這個分頁。<button onClick={()=>space.refresh.current()}>重試</button>
       </div>}
       <Thread key={id} id={id} space={space} notify={notify} details={showMessage} members={()=>open('members')} quote={quote} writer={writer} search={search} endSearch={endSearch} jump={jump}/>
-      <Composer id={id} space={space} onDrafts={setDrafts} notify={notify} onSent={()=>{setSearch(false);jump.current()}}
+      <Composer id={id} notice={layer?null:notice} space={space} onDrafts={setDrafts} notify={notify} onSent={()=>{setSearch(false);jump.current()}}
         status={dm?{rows,open:()=>open('status')}:undefined}
         connect={()=>open('mcp')} test={togglePanel} result={()=>open('result')} writer={writer}/>
     </main>
     <aside inert={panelClosed} className="desktop-panel" aria-label="測試與連線"><Panel {...panelProps}/></aside>
     {surface==='left'?<Dialog key="left" closing={!layer} title="聊天室選單" close={close} kind="drawer nav-drawer" notice={notice}>
       <Sidebar {...sidebarProps} toggle={close} drawer/>
-    </Dialog>:surface==='right'?<Dialog key="right" closing={!layer} title="自動對話測試" close={close} kind="drawer panel-drawer" notice={notice}>
+    </Dialog>:surface==='right'?<Dialog key="right" closing={!layer} title="接力測試" close={close} kind="drawer panel-drawer" notice={notice}>
       <Panel {...panelProps} drawer/>
-    </Dialog>:surface&&<Dialog key={surface} closing={!layer} title={titles[surface][0]} icon={titles[surface][1]} close={close} kind={'modal-'+surface} notice={notice}>
+    </Dialog>:surface&&<Dialog key={surface} closing={!layer} title={surface==='mcp'&&space.seats.length?'連線設定':titles[surface][0]} icon={titles[surface][1]} close={close} kind={'modal-'+surface} notice={notice}>
       {modals[surface]}
     </Dialog>}
-    {!layer&&notice&&<Toast notice={notice}/>}
   </div>
 }

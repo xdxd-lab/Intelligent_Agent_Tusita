@@ -1,3 +1,4 @@
+import {SeatSettings} from './Dialogue'
 import {displaySeats} from './seatNames'
 import metadata from '../package.json'
 import {useState, useRef, useEffect, type FormEvent} from 'react'
@@ -32,8 +33,8 @@ export function Sidebar({space,id,select,open,toggle,drafts,drawer=false,slim=fa
         {active?<Radio className="active-wave" aria-label="接力中" size={17}/>:unread?<i className="unread"/>:null}
       </button>
   }
-  const connect=<button className="connect" onClick={()=>open('mcp')} aria-label="連接 Dot" title="連接 Dot">
-    <Plug size={21}/><span><b>連接 Dot<ChevronRight size={16}/></b><small>{space.seats.length?'查看 AI 席位':space.loaded&&!space.mcpConfigured?'尚未開放':space.selected?.subs?'本房間已訂閱':'查看串接方式'}</small></span>
+  const connect=<button className="connect" onClick={()=>open('mcp')} aria-label={space.seats.length?'連線設定':'連接 Dot'} title={space.seats.length?'連線設定':'連接 Dot'}>
+    <Plug size={21}/><span><b>{space.seats.length?'連線設定':'連接 Dot'}<ChevronRight size={16}/></b><small>{space.seats.length?'查看 AI 席位':space.loaded&&!space.mcpConfigured?'尚未開放':space.selected?.subs?'本房間已訂閱':'查看串接方式'}</small></span>
     <Orbit/>
   </button>
   return <div className={'sidebar'+(slim?' slim':'')}>
@@ -169,14 +170,7 @@ export function Connect({space,notify,returnToChat}:{space:Space;notify:Notifier
   const [mode,setMode]=useState<'read'|'watch'>('read')
   const [copied,setCopied]=useState(false)
   const r=space.selected
-  if(space.seats.length)return <>
-    <p className="dialog-lead">請在 AI 用戶端連接本站的 /mcp，再由管理者選擇已啟用的席位授權。</p>
-    {space.seats.map(s=><div className="dot-status" key={s.id}>
-      <span><Avatar id={s.id} avatar={s.avatar} size={32}/>{s.name}</span>
-      <b>{s.enabled?'已啟用':'未啟用'}</b>
-    </div>)}
-    <button className="primary" onClick={returnToChat}>回到聊天</button>
-  </>
+  if(space.seats.length)return <SeatSettings space={space} notify={notify}/>
   if(space.loaded&&!space.mcpConfigured)return <>
     <SeatPreview/>
     <p className="dialog-lead">這個版本尚未開放 Dot。Milo 和 Luna 可以照常使用。</p>
@@ -262,7 +256,12 @@ export function Members({space,select,open}:{space:Space;select:(id:string)=>voi
           <small>{id===who&&'目前私訊 · '}{id==='milo'?'回傳文字、發出接力碼':'計算文字長度、核對接力碼'}</small></span>
         <MessageCircle size={18}/>
       </button>)}
-      <button onClick={()=>open('mcp')}><Avatar id="dot"/><span><span className="bot-name"><b>Dot</b><BotUsage id="dot"/></span><small>{space.seats.length?'查看 AI 席位':space.loaded&&!space.mcpConfigured?'尚未開放':space.selected?.subs?'查看目前的訂閱':'查看外掛與訂閱方式'}</small></span><ChevronRight size={18}/></button>
+      {space.seats.filter(s=>s.enabled).map(s=><button key={s.id} onClick={()=>open('mcp')}>
+        <Avatar id={s.id} avatar={s.avatar}/>
+        <span><span className="bot-name"><b>{s.name}</b><BotUsage id={s.id}/></span>
+          <small>{s.subscribed?'已訂閱':'未訂閱'} · 連線設定</small></span><ChevronRight size={18}/>
+      </button>)}
+      {!space.seats.some(s=>s.enabled)&&<button onClick={()=>open('mcp')}><Avatar id="dot"/><span><span className="bot-name"><b>{space.seats.length?'AI 席位':'Dot'}</b><BotUsage id="dot"/></span><small>{space.seats.length?'前往連線設定':space.loaded&&!space.mcpConfigured?'尚未開放':space.selected?.subs?'查看目前的訂閱':'查看外掛與訂閱方式'}</small></span><ChevronRight size={18}/></button>}
     </div>
     <p className="fine-print">輸入 ping 確認連線，或輸入「時間」取得台北時間。在群組裡，記得先加上 @Milo 或 @Luna。</p>
   </>

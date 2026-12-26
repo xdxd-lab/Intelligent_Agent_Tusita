@@ -1,3 +1,4 @@
+import {mentionSpans} from '../lib/mentions'
 import { memo, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
 import { Search, X, ChevronDown, ChevronUp, MoreHorizontal, Copy, Quote, WifiOff, RotateCw, Check, LoaderCircle, AtSign } from 'lucide-react'
 import { Avatar, IconButton } from './Elements'
@@ -20,13 +21,21 @@ function highlight(text:string,key:string){
   return parts
 }
 
-function body(text:string,key:string,relay:boolean){
+function body(text:string,key:string,relay:boolean,seats:Space['seats']){
   if(key)return highlight(text,key)
-  return text.split(/(@(?:Milo|Luna|Dot)\b|〔\d+〕)/ig).map((v,i)=>{
-    if(!(i%2))return v
-    if(v.startsWith('@'))return <strong className={'tag '+v.slice(1).toLowerCase()} key={i}>{v}</strong>
-    return relay?<code key={i}>{v.slice(1,-1)}</code>:v
-  })
+  function fragment(value:string){
+    if(!relay)return value
+    return value.split(/〔(\d+)〕/g).map((v,i)=>i%2?<code key={i}>{v}</code>:v)
+  }
+  const parts:ReactNode[]=[]
+  let from=0
+  for(const {target,start,end} of mentionSpans(text,seats)){
+    parts.push(fragment(text.slice(from,start)))
+    parts.push(<strong className={'tag '+target.id.toLowerCase()} key={start}>{text.slice(start,end)}</strong>)
+    from=end
+  }
+  parts.push(fragment(text.slice(from)))
+  return parts
 }
 type RetryProps={m:Msg;online:boolean;refresh:Space['refresh']}
 function ReplyRetry({m,online,refresh}:RetryProps){
@@ -71,8 +80,8 @@ function ReplyRetry({m,online,refresh}:RetryProps){
   </button>
 }
 
-type RowProps=RetryProps&{active:boolean;failed:boolean;keyText:string;highlighted:boolean;newDay:string;details:(m:Msg)=>void;notify:Notifier;quote:(m:Msg)=>void}
-const Row=memo(function Row({m,active,failed,online,refresh,keyText,highlighted,newDay,details,notify,quote}:RowProps){
+type RowProps=RetryProps&{seats:Space["seats"];active:boolean;failed:boolean;keyText:string;highlighted:boolean;newDay:string;details:(m:Msg)=>void;notify:Notifier;quote:(m:Msg)=>void}
+const Row=memo(function Row({m,seats,active,failed,online,refresh,keyText,highlighted,newDay,details,notify,quote}:RowProps){
   const mine=m.author==='you'
   const bot=bots.includes(m.author)
   const who=speaker(m)
@@ -94,7 +103,7 @@ const Row=memo(function Row({m,active,failed,online,refresh,keyText,highlighted,
             <b><Quote size={14}/>{highlight(reply.author+' #'+reply.id,keyText)}</b>
             {highlight(reply.excerpt,keyText)}
           </blockquote>}
-          <span className={m.body.length<80?'short-copy':undefined}>{body(reply?.text??m.body,keyText,isRun(m))}</span>
+          <span className={m.body.length<80?'short-copy':undefined}>{body(reply?.text??m.body,keyText,isRun(m),seats)}</span>
           <div className="message-buttons">
             <IconButton tabIndex={-1} label="複製訊息" onClick={()=>void copyText(m.body,notify)}><Copy size={16}/></IconButton>
             <IconButton tabIndex={-1} label="引用訊息" onClick={()=>quote(m)}><Quote size={16}/></IconButton>
@@ -333,7 +342,7 @@ export function Thread({id,space,notify,details,members,quote,writer,search,endS
           {!loaded&&transport==='離線'&&<div className="empty"><WifiOff size={32}/><h2>暫時無法讀取訊息</h2><p>連線恢復後會自動更新。</p>
             <button className="secondary" onClick={()=>space.refresh.current()}><RotateCw size={16}/>再試一次</button>
           </div>}
-          {log.map((m,i)=><Row key={m.id} m={m} active={focusId===m.id} keyText={needle} highlighted={m.id===hit} quote={quote}
+          {log.map((m,i)=><Row key={m.id} m={m} seats={space.seats} active={focusId===m.id} keyText={needle} highlighted={m.id===hit} quote={quote}
             failed={pending.has(m.id)&&replyDue(m,space.now)} online={isOnline(transport)} refresh={space.refresh}
             details={details} notify={notify} newDay={dayBreaks[i]}/>)}
         </div>

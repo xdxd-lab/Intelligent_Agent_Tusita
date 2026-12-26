@@ -7,6 +7,7 @@
 .channel-mark:has(.avatar){background:none}
 .channel-info{flex:1;min-width:0}
 .subtitle{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:.82rem;line-height:1.45;margin-top:2px}
+.seat-subtitle{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .subtitle .status{width:7px;height:7px}
 .actions{flex:none;display:flex;align-items:center;gap:5px;margin-right:-7px}
 .participants{position:relative;gap:0;padding:5px 18px 5px 4px;margin-right:8px}

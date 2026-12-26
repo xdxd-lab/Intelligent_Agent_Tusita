@@ -1,3 +1,6 @@
+import {drain} from './events.ts'
+import {namedSeats} from '../lib/mentions.ts'
+import {startTurn,stopTurn,busy,idleRoom,expireTurns} from './turns.ts'
 import {oauth} from './oauth.ts'
 import {manageSeats,seats} from './seats.ts'
 import {admin,denied,sessionKey,sessionValid} from './admin.ts'
@@ -40,7 +43,7 @@ function live(request:Request, db:D1Database, owner?:string, session?:string) {
       if (e.data.length > 256 && JSON.stringify({...query,roomsVersion:undefined}).length > 256) {
         throw new InputError('格式錯誤')
       }
-      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db) : undefined)
+      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db,true) : undefined)
       if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(state))
     } catch (error) {
       if (error instanceof InputError || error instanceof SyntaxError) server.close(1008, 'invalid request')
@@ -66,13 +69,26 @@ async function createRoom(db:D1Database, label:string) {
 
 type Background = Pick<ExecutionContext, 'waitUntil'>
 
-async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string) {
+async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string, enabled?:Cloudflare.Env) {
   await init(db)
   if (path === '/api/rooms') return createRoom(db, clean(data.label, 24))
   if (!await db.prepare('SELECT 1 FROM rooms WHERE id=?').bind(id).first()) {
     throw new InputError('找不到房間', 404)
   }
+  if(enabled&&path==='/api/dialogue/stop')return json(await stopTurn(db,id,cursor(data.run,1)))
   if (path === '/api/send') {
+    if(enabled){
+      const event='user:'+clean(data.key,80)
+      const prior=await db.prepare('SELECT total FROM turn_receipts WHERE event=?').bind(event).first<{total:number}>()
+      const text=clean(data.text)
+      const limit=data.dialogueLimit
+      if(limit!==undefined&&![3,6,10,20].some(n=>n===limit))throw new InputError('請選擇有效的對話則數')
+      if(prior||limit!==undefined||namedSeats(text,await seats(db)).some(s=>s.enabled)){
+        const {message,duplicate}=await startTurn(db,id,text,event,typeof limit==='number'?limit:1)
+        if(!duplicate)ctx.waitUntil(drain(enabled,message.id))
+        return json({id:message.id,duplicate})
+      }
+    }
     const {message, duplicate, needsReply} = await sendOnce(db, id, 'you', data.text, 'user:'+clean(data.key, 80))
     if (!duplicate) ctx.waitUntil(notify(db, message, owner))
     if (needsReply) ctx.waitUntil(reply(db, message))
@@ -95,10 +111,12 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
   }
   const run = crypto.randomUUID()
   const now = Date.now()
+  if(enabled)await expireTurns(db)
   const started = await db.prepare(`
     UPDATE rooms SET run=?,until_at=?,steps=0,total=? WHERE id=? AND until_at<=?
-  `).bind(run, now+10000, count*2, id, now).run()
-  if (!started.meta.changes) throw new InputError('這個房間已有測試進行中', 409)
+      ${enabled?'AND '+idleRoom:''}
+  `).bind(run, now+10000, count*2, id, now,...(enabled?[id]:[])).run()
+  if (!started.meta.changes) throw new InputError(enabled?busy:'這個房間已有測試進行中', 409)
   ctx.waitUntil(relay(db, id, run, count, delay))
   return json({run})
 }
@@ -111,7 +129,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   }
   const credentials = enabled && ['/api/admin/setup','/api/admin/login','/api/admin/logout'].includes(path)
   const managing = enabled && path === '/api/seats'
-  const method = managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
+  const method = enabled&&path==='/api/dialogue/stop'?'POST':managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
   if (!method) return json({error:'找不到服務'}, 404)
   if (request.method !== method) return json({error:'請求方法錯誤'}, 405, {Allow:method})
   const source = request.headers.get('origin')
@@ -140,18 +158,18 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {
       const data = await readObject(request)
-      if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined)
+      if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined,ctx)
       const id = roomId(data.room === undefined ? params.get('room') ?? 'lobby' : data.room)
-      return await write(db, ctx, path, data, id, owner)
+      return await write(db, ctx, path, data, id, owner, enabled?env:undefined)
     }
     const id = roomId(params.get('room') ?? 'lobby')
     if (path === '/api/state') {
       const after = cursor(params.get('after') ?? 0)
       if (!params.has('after')) await init(db)
-      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db) : undefined))
+      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db,true) : undefined))
     }
     const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
-    return json(await history(db, id, before))
+    return json(await history(db, id, before, undefined, enabled))
   } catch (error) {
     if (error instanceof InputError) return json({error:error.message}, error.status)
     console.error('Tusita request failed', path)

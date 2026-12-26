@@ -11,7 +11,7 @@ const origin='https://tusita.test', setupCode=randomUUID(), password=randomUUID(
 const entry=`import app from './worker/index.ts'; export default {async fetch(req,env){const pending=[];const response=await app.fetch(req,env,{waitUntil(p){pending.push(p)}});await Promise.all(pending);return response}}`
 const mf=offlineWorker({modules:[
  {type:'ESModule',path:'entry.js',contents:entry},
- ...['worker/index.ts','worker/api.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
+ ...['worker/index.ts','worker/api.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
  {type:'ESModule',path:'package.json',contents:'export default '+source('package.json')},
  {type:'ESModule',path:'worker/vinext/server/fetch-handler',contents:'export default {fetch(){throw Error("Unexpected page request")}}'}
 ],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'oauth-red'},bindings:{TUSITA_ADMIN_LOGIN:'1',TUSITA_SETUP_CODE:setupCode,TUSITA_CALLBACKS:'https://client.invalid/callback'}})
@@ -37,7 +37,8 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  const cookie=await setupAndEnable()
  const listing=await call('/mcp','POST',JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),{'content-type':'application/json'})
  const tools=(await listing.json()).result.tools
- assert.equal(tools.length,4)
+ assert.equal(tools.length,5)
+ assert.ok(tools.some(tool=>tool.name==='check_inbox'))
  for(const tool of tools){
   assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:tool.name==='send_message'?['chat.read','chat.reply']:['chat.read']}])
   assert.deepEqual(tool._meta.securitySchemes,tool.securitySchemes)
@@ -138,6 +139,44 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  assert.equal(log.find(item=>item.id===secondSend.id).author,'dot2')
  const spoof=await mcp(secondAccess,'send_message',{room_id:'lobby',text:'spoof',request_id:'bad',author:'dot1'})
  assert.ok((await spoof.json()).result.isError)
+ const human=(path,fields)=>call('/api/'+path,'POST',JSON.stringify({room:'lobby',...fields}),{'content-type':'application/json',origin,cookie})
+ const ask=()=>human('send',{key:'turn-1',text:'@Dot1你好',dialogueLimit:3})
+ const starts=await Promise.all([ask(),ask()])
+ const [one,two]=await Promise.all(starts.map(r=>r.json()))
+ assert.ok(one.id&&one.id===two.id&&one.duplicate!==two.duplicate)
+ const run=one.id
+ assert.equal((await human('start',{count:1,delay:500})).status,409)
+ assert.equal((await human('send',{key:'turn-2',text:'@Dot2'})).status,409)
+ const jobs=async token=>(await payload(await mcp(token,'check_inbox'))).jobs
+ assert.deepEqual(await jobs(secondAccess),[])
+ const [job]=await jobs(issued.access_token)
+ assert.equal(job.question,'@Dot1你好')
+ assert.equal(job.remaining,3)
+ const write=(token,args)=>mcp(token,'send_message',args).then(r=>r.json()).then(r=>r.result)
+ const plain={room_id:'lobby',text:'no bypass',request_id:'plain'}
+ for(const token of [issued.access_token,secondAccess])assert.ok((await write(token,plain)).isError)
+ const args={room_id:'lobby',text:'我是 @Dot 1，@Dot2接著說',run,reply_to:run,request_id:job.request_id}
+ const results=await Promise.all([write(issued.access_token,args),write(secondAccess,args),write(issued.access_token,{...args,request_id:'racing'})])
+ assert.equal(results.filter(r=>!r.isError).length,1)
+ assert.equal(results[1].isError,true)
+ const [second]=await jobs(secondAccess)
+ assert.equal(second.remaining,2)
+ assert.equal(second.previous,args.text)
+ const replyArgs={...args,reply_to:second.reply_to,request_id:second.request_id,text:'@Dot1 繼續'}
+ const [stop]=await Promise.all([human('dialogue/stop',{run}),write(secondAccess,replyArgs)])
+ assert.equal(stop.status,200)
+ const snap=await (await call('/api/state','GET',undefined,{cookie})).json()
+ assert.match(snap.dialogue.reason,/停止/)
+ assert.equal(snap.messages.find(m=>m.id===run).turnStart,1)
+ assert.equal(snap.messages.filter(m=>m.id>run).length,snap.dialogue.steps)
+ assert.deepEqual(await jobs(issued.access_token),[])
+ const late=await write(secondAccess,{...replyArgs,request_id:'late'})
+ assert.ok(late.isError)
+ assert.match(late.content[0].text,/不要改用一般發言重送/)
+ const fallback=await write(secondAccess,{...plain,request_id:second.request_id})
+ assert.ok(fallback.isError)
+ assert.match(fallback.content[0].text,/不要改用一般發言重送/)
+ assert.equal((await write(secondAccess,plain)).isError,false)
  const rotate=()=>form({grant_type:'refresh_token',client_id:client,refresh_token:issued.refresh_token,resource})
  const racing=await Promise.all([rotate(),rotate()])
  assert.equal(racing.filter(r=>r.status===200).length,1,'only one concurrent refresh replay may rotate')

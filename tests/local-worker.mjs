@@ -58,7 +58,7 @@ export async function withLocalWorker({config, database, files, vars=[], ready},
     for (const file of files) {
       const schema = run(['d1','execute',database,...common,'--file',file])
       const result = await schema.done
-      if (result.code !== 0) throw result.error ?? Error('Local D1 schema failed: '+schema.output())
+      if (result.code !== 0) throw result.error ?? Error('Local D1 schema failed ('+file+'): '+schema.output())
     }
     await rm(marker,{force:true})
     const port = await portAvailable()

@@ -2,9 +2,15 @@
 
 ## 管理者登入與席位
 
-預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位先以 API 啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
+預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001、0002、0003 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位在「連線設定」啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
 
 執行 verify 後，另以 `node --test tests/oauth-browser.mjs` 驗證 Chromium 設定、登入、授權、兌換與登出。環境須提供 playwright-core 和 Chromium，可用 PLAYWRIGHT_MODULE、CHROMIUM_PATH 指定本機安裝位置。若要保留截圖，設定 TUSITA_SCREENSHOTS 指向儲存庫外的目錄。
+
+### 自動對話
+
+worker/turns.ts 以 D1 批次同時保存收據、訊息、目前工作與待送事件。worker/events.ts 負責驗證與投遞。新增工作後立即投遞，排程與即送共用條件式租約，沒有開啟網頁也會補送。開發時在 tests/worker.mjs 模擬排程與外部回呼，正式環境需另確認每分鐘排程已生效。詳見 [席位事件](API.md#席位事件與背景重試)。
+
+app/Dialogue.tsx 包含席位編輯與對話進度。輸入框和伺服器共用 lib/mentions.ts。管理者模式的聊天記錄以 turnStart 標出 AI 起始訊息，避免引用 Milo 或 Luna 時出現誤導的規則回覆重試。
 
 ## 從這裡開始
 
@@ -26,7 +32,7 @@ TZ=Asia/Taipei npm run verify
 
 來源為私人 Sites 第 2 版，原始提交為 404c28d1d553af80106b97754cb87a8d4948b72e。GitHub 匯出版移除專案綁定與個人顯示名稱，更新 npm 套件名稱、版本和檢查指令。
 
-- 使用者希望只啟動一次，讓兩個原生 Dot 自行對話，過程免逐次核准。**目前尚未達成。** Milo、Luna 是規則式 Bot。MCP 發言只標示 assistant，不觸發 dot.mentioned。
+- 使用者希望只啟動一次，讓兩個原生 Dot 自行對話，過程免逐次核准。**目前尚未達成。** Milo、Luna 是規則式 Bot。舊模式 MCP 發言只標示 assistant，不觸發 dot.mentioned。管理者模式已用四個模擬 OAuth 席位跑完十則接話，真實帳號仍待驗。
 - [probe](../probe/README.md) 使用獨立 Worker、D1 與測試金鑰，模擬兩個 JWT 主體。兩端自行讀取與回寫，A→B→A 和 B→A→B 都在第三則停止。仍缺 OAuth 登入、正式傳輸層和真實 Dot 驗證。請保留與主站的隔離。
 - [開發經驗](LESSONS.md) 保存前一版的平台研究和費用選項。內容有查詢日期，不能用來推定本次已完成整合。
 

@@ -1,3 +1,4 @@
+import {idleRoom,expireTurns} from './turns.ts'
 import {admin,denied,digest,randomToken,replyJson,reserve,same,sessionKey} from './admin.ts'
 import {InputError,readBody,readObject} from './input.ts'
 import {seats} from './seats.ts'
@@ -67,10 +68,14 @@ async function form(request:Request){
 async function loginPage(request:Request,env:Cloudflare.Env){
   const registered=!!await env.DB.prepare('SELECT 1 FROM administrator').first()
   const title=registered?'管理者登入':'初次設定'
+  function showForm(error=''){
+    return page(title,(error?'<p role="alert">'+escape(error)+'</p>':'')+
+      '<form method="post">'+(registered?'':'<label>一次性設定碼<input name="setupCode" type="password" required autocomplete="off"></label>')+
+      '<label>管理者密碼'+(registered?'':'（至少 12 字）')+'<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="'+(registered?'current':'new')+'-password"></label><button>'+title+'</button></form>')
+  }
   if(request.method==='GET'){
     if(await sessionKey(request,env.DB))return page('已登入','<a href="/">回到聊天</a><form method="post"><button name="logout" value="yes">登出</button></form>')
-    return page(title,'<form method="post">'+(registered?'':'<label>一次性設定碼<input name="setupCode" type="password" required autocomplete="off"></label>')+
-      '<label>管理者密碼<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="'+(registered?'current':'new')+'-password"></label><button>'+title+'</button></form>')
+    return showForm()
   }
   const data=await form(request)
   const mode=data.has('logout')?'logout':data.has('setupCode')?'setup':'login'
@@ -78,7 +83,8 @@ async function loginPage(request:Request,env:Cloudflare.Env){
   headers.delete('content-length')
   headers.set('content-type','application/json')
   const result=await admin(new Request(request.url,{method:'POST',headers,body:JSON.stringify(Object.fromEntries(data))}),env,'/api/admin/'+mode)
-  if(!result.ok)return page('無法完成操作','<p>請檢查輸入內容，或稍後再試。</p><a href="/admin">回到登入</a>')
+  if(!result.ok)return showForm(result.status===429?'嘗試次數過多，請稍後再試。':
+    registered?'無法登入，請檢查密碼。':'設定失敗，請確認一次性設定碼及密碼長度（12 至 256 字）。')
   const redirect=new Headers({'Cache-Control':'no-store',Location:mode==='login'?'/':'/admin'})
   const set=result.headers.get('set-cookie')
   if(set)redirect.set('set-cookie',set)
@@ -249,24 +255,36 @@ export async function bearer(request:Request,env:Cloudflare.Env){
   const raw=/^Bearer ([-_A-Za-z0-9]{43})$/i.exec(request.headers.get('authorization')??'')?.[1]
   if(!raw)return
   const hash=await digest(raw), resource=new URL(request.url).origin+'/mcp'
-  const read=()=>env.DB.prepare('SELECT s.id,s.name,s.avatar,t.scope,c.redirect '+activeGrant)
-    .bind(hash,resource,Date.now()).first<{id:string;name:string;avatar:string;scope:string;redirect:string}>()
+  const read=()=>env.DB.prepare('SELECT s.id,s.name,s.avatar,t.scope,t.family,c.redirect '+activeGrant)
+    .bind(hash,resource,Date.now()).first<{id:string;name:string;avatar:string;scope:string;family:string;redirect:string}>()
   const grant=await read()
   if(!grant||!allowed(env,grant.redirect))return
   const {id,name,avatar,scope}=grant
   return {
-    profile:{id,name,avatar,enabled:true},write:scope.split(' ').includes('chat.reply'),
+    family:grant.family,profile:{id,name,avatar,enabled:true},write:scope.split(' ').includes('chat.reply'),
     valid:async()=>!!await read(),
+    readGuard:()=>({sql:`EXISTS(SELECT 1 ${activeGrant} AND s.id=?)`,args:[hash,resource,Date.now(),id]}),
+    writeGuard:()=>({
+      sql:`EXISTS(SELECT 1 ${activeGrant} AND s.id=? AND instr(' '||t.scope||' ',' chat.reply ')>0)`,
+      args:[hash,resource,Date.now(),id]
+    }),
     // Check revocation, generation and write scope in the very statement that writes the message.
     async insert(db:D1Database,room:string,author:string,body:string,event:string){
+      await expireTurns(db)
       const now=Date.now()
       const saved=await db.prepare(`
         INSERT INTO messages(room,author,body,sent,event)
         SELECT ?,s.id,?,?,? ${activeGrant}
           AND s.id=? AND instr(' '||t.scope||' ',' chat.reply ')>0
+          AND ${idleRoom}
         ON CONFLICT(event) DO NOTHING RETURNING *
-      `).bind(room,body,now,event,hash,resource,now,author).first<import('./core.ts').Msg>()
+      `).bind(room,body,now,event,hash,resource,now,author,room).first<import('./core.ts').Msg>()
       if(!saved&&!await read())throw new InputError('授權已失效',401)
+      if(!saved){
+        const prior=await db.prepare('SELECT 1 FROM messages WHERE event=? AND NOT EXISTS(SELECT 1 FROM turn_receipts WHERE event=?)')
+          .bind(event,event).first()
+        if(!prior)throw new InputError('對話進行中請使用工作編號和所回覆的訊息編號，不要改用一般發言重送',409)
+      }
       return saved
     }
   }

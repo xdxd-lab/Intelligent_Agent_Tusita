@@ -201,6 +201,8 @@ test('only saved user messages for a rule bot are eligible for a reply retry',()
     return unanswered([item],{id:room,latest:item.id}).has(item.id)
   }
   for(const room of ['milo','luna'])assert.ok(pending(room,'早安'))
+  assert.equal(pending('milo','@Dot1 早安',{turnStart:1}),false)
+  assert.equal(pending('lab','@Milo @Dot 1',{turnStart:1}),false)
   for(const text of ['@MiLo ping','請@Luna 回覆','> @Dot\n@Luna','@Dot @Milo @Luna'])assert.ok(pending('lab',text))
   for(const text of ['普通文字','@Dot','「我 #7：@Milo」\n好','> @Luna','`@Milo`','```ts\n@Luna\n```',
     '~~~\n@Milo\n~~~','team@Milo.test','\\@Luna','@Lunar'])assert.equal(pending('lab',text),false,text)

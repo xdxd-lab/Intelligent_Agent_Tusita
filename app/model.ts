@@ -111,7 +111,7 @@ export function mergeMessages(before:Msg[],incoming:Msg[]){
   return fresh.length?before.concat(fresh).sort((a,b)=>a.id-b.id):before
 }
 export type Feed = {id:string; loaded:boolean; items:Msg[]; older:boolean}
-export type Snapshot = {seats?:Seat[]; rooms?:Room[]; roomsVersion?:string; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+export type Snapshot = {dialogue?:import('../worker/turns').Turn|null;seats?:Seat[]; rooms?:Room[]; roomsVersion?:string; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
 
 // A concurrent response may omit a list that a newer request has already replaced.
 // Reject the entire delta in that case and ask for the full list on the next poll.
@@ -155,7 +155,7 @@ export function unanswered(items:Msg[], room?:Pick<Room,'id'|'latest'>) {
     const m = items[i]
     if (m.room !== room.id) continue
     if (m.event.startsWith('reply:')) answered.add(m.event)
-    if (m.author === 'you' && m.event.startsWith('user:') && m.event.length > 5 &&
+    if (!m.turnStart && m.author === 'you' && m.event.startsWith('user:') && m.event.length > 5 &&
         !answered.has('reply:'+m.id) && ruleReply(m.room,m.body)) pending.add(m.id)
   }
   return pending

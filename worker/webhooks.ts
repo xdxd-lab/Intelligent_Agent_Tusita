@@ -21,7 +21,7 @@ function endpoint(url:string) {
   return u
 }
 
-function decode(secret:string) {
+export function decode(secret:string) {
   try {
     const raw = atob(secret.slice(6))
     if (secret.startsWith('whsec_') && raw.length >= 24 && raw.length <= 64 && btoa(raw) === secret.slice(6)) {

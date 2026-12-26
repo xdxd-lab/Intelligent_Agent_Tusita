@@ -1,8 +1,9 @@
+import {currentTurn} from './turns.ts'
 import type {Seat} from './seats.ts'
 import {ruleReply} from '../lib/mentions.ts'
 import {clean, InputError} from './input.ts'
 
-export type Msg = {id:number, room:string, author:string, body:string, sent:number, event:string}
+export type Msg = {id:number, room:string, author:string, body:string, sent:number, event:string;turnStart?:number}
 export type Room = {
   id:string, label:string, run:string, steps:number, total:number,
   until_at:number, latest:number, subs:number
@@ -48,9 +49,9 @@ export async function rooms(db:D1Database, owner?:string) {
   `).bind(owner ?? null, Date.now()).all<Room>()).results
 }
 
-export async function history(db:D1Database, room:string, before=Number.MAX_SAFE_INTEGER, limit=pageSize) {
+export async function history(db:D1Database, room:string, before=Number.MAX_SAFE_INTEGER, limit=pageSize, dialogue=false) {
   const page = await db.prepare(
-    'SELECT * FROM messages WHERE room=? AND id<? ORDER BY id DESC LIMIT ?'
+    `SELECT *${dialogue?', EXISTS(SELECT 1 FROM dialogues WHERE run=messages.id) turnStart':''} FROM messages WHERE room=? AND id<? ORDER BY id DESC LIMIT ?`
   ).bind(room, before, limit).all<Msg>()
   return page.results.reverse()
 }
@@ -70,14 +71,14 @@ export async function snapshot(db:D1Database, id:string, after:number, owner?:st
   // Messages are append-only. Pin the page to the high-water mark of the room query.
   // IDs are global, so subtracting two IDs cannot tell us how many room messages were missed.
   const messages = after >= room.latest ? [] : (await db.prepare(`
-    SELECT * FROM messages WHERE room=? AND id>? AND id<=? ORDER BY id DESC LIMIT ?
+    SELECT *${roster?', EXISTS(SELECT 1 FROM dialogues WHERE run=messages.id) turnStart':''} FROM messages WHERE room=? AND id>? AND id<=? ORDER BY id DESC LIMIT ?
   `).bind(id, after, room.latest, pageSize+1).all<Msg>()).results
   const truncated = messages.length > pageSize
   if (truncated) messages.pop()
   const now = Date.now()
   const roomsVersion = await roomVersion(list, now, roster)
   const unchanged = typeof knownVersion === 'string' && knownVersion.length === 64 && knownVersion === roomsVersion
-  return {rooms:unchanged ? undefined : list, ...(roster&&!unchanged?{seats:roster}:{}), roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
+  return {...(roster?{dialogue:await currentTurn(db,id)}:{}),rooms:unchanged ? undefined : list, ...(roster&&!unchanged?{seats:roster}:{}), roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
 }
 
 export async function post(db:D1Database, room:string, author:string, body:string, event:string) {

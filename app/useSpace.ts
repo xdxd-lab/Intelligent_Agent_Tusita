@@ -5,6 +5,8 @@ const fresh=(id:string):Feed=>({id,loaded:false,items:[],older:false})
 const none:Msg[]=[]
 export function useSpace(id:string,notify:Notifier){
   const [feed,setFeed]=useState<Feed>(()=>fresh(id))
+  const [turn,setTurn]=useState<Snapshot['dialogue']>(null)
+  const dialogue=turn?.room===id?turn:null
   const [seats,setSeats]=useState<Seat[]>([])
   const [rooms,setRooms]=useState<Room[]>([])
   const [seen,setSeen]=useState<Record<string,number>>({})
@@ -87,6 +89,7 @@ export function useSpace(id:string,notify:Notifier){
         displayTime=v.now
         setNow(v.now)
       }
+      setTurn(old=>JSON.stringify(old)===JSON.stringify(v.dialogue)?old:v.dialogue)
       setMcpConfigured(v.mcpConfigured===true)
       active=list.some(r=>r.until_at>v.now)
       last=newest
@@ -177,7 +180,7 @@ export function useSpace(id:string,notify:Notifier){
     }catch(e){if(!signal.aborted)notify((e as Error).message,true)}
     finally{if(!signal.aborted)setPaging(false)}
   }
-  return {log,seats,rooms,selected,pending,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
+  return {log,seats,dialogue,rooms,selected,pending,now,mcpConfigured,seen,markRead,older,loaded,loadOlder,paging,running,transport,refresh}
 }
 export type Space=ReturnType<typeof useSpace>
 

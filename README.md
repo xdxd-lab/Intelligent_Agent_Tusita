@@ -8,6 +8,8 @@ BotSpace v0.2 與 BotSpace v0.3.0 是改名前的版本。Tusita v0.2.0 延續�
 
 為相容舊版，保留 `BOTSPACE_OWNER_ID`、瀏覽器的 `botspace-*` 儲存鍵、資料庫、API 路徑與引用格式。
 
+管理者模式另提供[四席點名對話](docs/TUSITA.md#四席點名對話)。使用前請套用三份追加遷移並確認排程。已在本機 workerd 以四個模擬 OAuth 席位完成十則自動對話，尚未驗證正式帳號的喚醒效果。
+
 ## 在新環境接手
 
 使用 Node.js 24 和 npm。從全新目錄執行下列指令。
@@ -28,7 +30,7 @@ npm run db:init
 npm run dev
 ```
 
-只有第一次建立本機開發資料庫時才執行 `db:init`，需先成功執行 `npm run verify` 或 `npm run build`。已有 BotSpace v0.2 或 v0.3.0 資料庫可直接沿用，無須遷移。下次只要 `npm run dev`。
+只有第一次建立本機開發資料庫時才執行 `db:init`，需先成功執行 `npm run verify` 或 `npm run build`。使用舊模式時，已有 BotSpace v0.2 或 v0.3.0 資料庫可直接沿用，無須遷移。下次只要 `npm run dev`。
 
 開啟 [本機聊天室](http://localhost:5173)，以終端機顯示的連接埠為準。傳送 `@Luna ping` 應收到一次 Pong。在「通訊測試」選 5 輪、0.5 秒並開始，完成後應有 10 則訊息、9 個間隔，同輪的兩個接力碼相同。
 

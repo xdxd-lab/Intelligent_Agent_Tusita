@@ -17,7 +17,7 @@ function fixture(t){
     method:data?'POST':'GET',headers:{'content-type':'application/json',cookie,...(source?{origin:source}:{})},
     body:data?JSON.stringify(data):undefined
   }),env,{waitUntil(){}})
-  const migrate=()=>sql.exec(readFileSync(new URL('../drizzle/0001_seats.sql',import.meta.url),'utf8'))
+  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
   return {call,env,db,sql,migrate}
 }
 
@@ -103,7 +103,7 @@ test('only the administrator can manage seats, normalize names and invalidate gr
   const results=await Promise.all([edit({name:'小鹿'}),edit({name:'小鹿'},'dot2')])
   assert.deepEqual(results.map(x=>x.status).sort(),[200,400])
   assert.equal((await edit({name:'小晴',enabled:true,avatar:'pink'})).status,200)
-  assert.deepEqual((await list())[0],{id:'dot1',name:'小晴',enabled:true,avatar:'pink'})
+  assert.deepEqual((await list())[0],{id:'dot1',name:'小晴',enabled:true,avatar:'pink',subscribed:false})
   const generation=()=>sql.prepare("SELECT generation n FROM seats WHERE id='dot1'").get().n
   const first=generation()
   assert.equal((await edit({revoke:true})).status,200)

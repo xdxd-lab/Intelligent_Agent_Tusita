@@ -37,7 +37,7 @@ export function Panel({space,ping,tuning,setTuning,open,onTest,working,dismiss,d
   const latest=series.at(-1)
   return <div className="panel-body">
     <div className="panel-head">
-      <h2><SlidersHorizontal size={19}/>自動對話測試</h2>
+      <h2><SlidersHorizontal size={19}/>接力測試</h2>
       {drawer&&<IconButton label="關閉測試面板" onClick={dismiss}><X/></IconButton>}
     </div>
     <div className="panel-main">
@@ -71,9 +71,9 @@ export function Panel({space,ping,tuning,setTuning,open,onTest,working,dismiss,d
         </div>
       </>}
       <div className="test-buttons">
-        <button className={'primary test-start '+(running?'stop':'')} disabled={working||!space.loaded||!online} onClick={onTest}>
+        <button className={'primary test-start '+(running?'stop':'')} disabled={working||!space.loaded||!online||!!space.dialogue?.seat&&!dm} onClick={onTest}>
           {working?<LoaderCircle className="spin" size={18}/>:running?<Square size={15} fill="currentColor"/>:<Play size={16} fill="currentColor"/>}
-          {working?'處理中…':dm?'前往通訊測試':running?'停止測試':'開始測試'}
+          {working?'處理中…':dm?'前往通訊測試':space.dialogue?.seat?'請先停止 AI 對話':running?'停止測試':'開始測試'}
         </button>
         {transport==='離線'&&<small className="send-state">連線恢復後可使用</small>}
         {!dm&&!running&&online&&<div className="estimate">{count*2} 則訊息<span/>預計約 {asSeconds((count*2-1)*delay)}</div>}
@@ -94,7 +94,7 @@ export function Panel({space,ping,tuning,setTuning,open,onTest,working,dismiss,d
           <b>{ping.ms&&online?ping.ms+' ms':ping.measuring?'量測中':'—'}<ChevronRight size={14}/></b>
         </button>
         <button className="metric" onClick={()=>open('mcp')}>
-          <Plug size={17}/>Dot 訂閱<b>{!space.loaded?'—':selected?.subs?selected.subs+' 個':'未訂閱'}<ChevronRight size={14}/></b>
+          <Plug size={17}/>{space.seats.length?'AI 訂閱':'Dot 訂閱'}<b>{space.seats.length?space.seats.filter(s=>s.subscribed).length+' / 4 席':!space.loaded?'—':selected?.subs?selected.subs+' 個':'未訂閱'}<ChevronRight size={14}/></b>
         </button>
       </section>
     </div>
