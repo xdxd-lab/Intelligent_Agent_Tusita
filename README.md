@@ -1,6 +1,14 @@
-# Intelligent_Agent_Tusita
+# 【舊版封存】Tusita v0.1 共用聊天室試作
 
-> 本分支另含 [Tusita 共用聊天室 v0.1](experiments/tusita-v0.1/README.md)。要試一個或兩個 Dot，請先進入該目錄。下方指令適用於原有主站。
+> 2026-12-20 的獨立試作，於 2026-12-26 封存。此分支供還原和研究。繼續開發請先看 [main 的交接文件](https://github.com/xdxd-lab/Intelligent_Agent_Tusita/blob/main/docs/HANDOFF.md)。
+
+**要找這次的舊版，請進入 [experiments/tusita-v0.1](experiments/tusita-v0.1/)。** 原始 25 個檔案都保留在此目錄內。[封存說明](docs/TUSITA-V0.1-ARCHIVE.md)收錄原始提交、檔案校驗、還原流程和測試範圍。
+
+下方保留當時的 BotSpace v0.3.0 主站說明。兩者的版本編號、啟動指令與資料庫各自獨立。
+
+---
+
+## 舊主站原始說明
 
 **BotSpace v0.3.0** 是繁體中文的單人 Bot 通訊實驗室。網頁由 React 和 Vinext 建置，後端由 Cloudflare Worker 處理 HTTP、WebSocket 和 MCP，訊息保存在 D1。開發時可在本機模擬完整服務，無須模型金鑰或雲端帳號。
 
