@@ -9,7 +9,7 @@ import {withLocalWorker} from './local-worker.mjs'
 const callback='https://client.invalid/callback'
 const setupCode=randomUUID(), password=randomUUID()+randomUUID(), state=randomUUID(), verifier=randomUUID()+randomUUID()
 const challenge=createHash('sha256').update(verifier).digest('base64url')
-const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','drizzle/0005_attachment_deletion.sql'],
+const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','drizzle/0005_attachment_deletion.sql','drizzle/0006_image_previews.sql'],
  vars:['TUSITA_ADMIN_LOGIN:1','TUSITA_SETUP_CODE:'+setupCode,'TUSITA_CALLBACKS:'+callback],
  ready:async base=>(await fetch(base+'/api/ping',{redirect:'error',signal:AbortSignal.timeout(2000)})).ok}
 
@@ -349,6 +349,116 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    await page.locator('.file-chip').getByText(/已上傳/).waitFor()
    await send.click()
    await page.getByRole('link',{name:/下載 附件限定/}).waitFor()
+   // Exercise the browser-generated preview path using only local fixture bytes.
+   const imageData=await page.evaluate(async()=>{
+    const make=async(width,height,alpha=false,quality)=>{
+     const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height
+     const ctx=canvas.getContext('2d'),pixels=ctx.createImageData(width,height);let seed=0x12345678
+     for(let i=0;i<pixels.data.length;i+=4){seed=(Math.imul(seed,1664525)+1013904223)>>>0
+      pixels.data[i]=seed>>>24;pixels.data[i+1]=(seed>>>16)&255;pixels.data[i+2]=(seed>>>8)&255
+      pixels.data[i+3]=alpha&&((i/4)%width<width/2)?0:255}
+     ctx.putImageData(pixels,0,0)
+     const blob=await new Promise(resolve=>canvas.toBlob(resolve,quality===undefined?'image/png':'image/jpeg',quality))
+     if(!blob)throw Error('fixture encoding failed')
+     const bytes=new Uint8Array(await blob.arrayBuffer())
+     if(bytes.length<=512*1024||bytes.length>4*1024*1024)throw Error(`fixture size ${width}x${height}: ${bytes.length}`)
+     let binary='';for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768))
+     return {width,height,data:btoa(binary)}
+    }
+    return {exif:await make(1500,1000,false,.92),transparent:await make(1050,650,true),
+     long:await make(160,5000),large:await make(1100,900)}
+   })
+   const fixtures={}
+   for(const [key,item] of Object.entries(imageData))fixtures[key]={width:item.width,height:item.height,buffer:Buffer.from(item.data,'base64')}
+   const exif=Buffer.from('45786966000049492a0008000000010012010300010000000600000000000000','hex')
+   fixtures.exif.buffer=Buffer.concat([fixtures.exif.buffer.subarray(0,2),Buffer.from([0xff,0xe1,0x00,0x22]),exif,fixtures.exif.buffer.subarray(2)])
+   const imageFiles=[
+    {name:'直式方向.jpg',mimeType:'image/jpeg',buffer:fixtures.exif.buffer},
+    {name:'透明白底.png',mimeType:'image/png',buffer:fixtures.transparent.buffer},
+    {name:'極長截圖.png',mimeType:'image/png',buffer:fixtures.long.buffer},
+    {name:'大型截圖.png',mimeType:'image/png',buffer:fixtures.large.buffer}
+   ]
+   for(const f of imageFiles)assert.ok(f.buffer.length>512*1024&&f.buffer.length<=4*1024*1024,f.name+' byte bounds')
+   await input.fill('四張大圖縮圖驗收')
+   await picker.setInputFiles(imageFiles)
+   await page.waitForFunction(()=>document.querySelectorAll('.file-chip small').length===4&&
+    [...document.querySelectorAll('.file-chip small')].every(el=>el.textContent.includes('已上傳')),undefined,{timeout:60000})
+   assert.equal(await page.getByText(/AI 用縮小版/).count(),4)
+   await capture('large-images-draft')
+   await send.click()
+   const imageRow=page.locator('article').filter({hasText:'四張大圖縮圖驗收'})
+   await imageRow.locator('.file-card').nth(3).waitFor({timeout:60000})
+   const imageLinks=imageRow.locator('.file-card>a'),imageInfo=[]
+   assert.equal(await imageLinks.count(),4)
+   for(let i=0;i<imageFiles.length;i++){
+    const href=await imageLinks.nth(i).getAttribute('href')
+    const downloaded=Buffer.from(await (await page.request.get(new URL(href,base).href)).body())
+    assert.deepEqual(downloaded,imageFiles[i].buffer,imageFiles[i].name+' original bytes')
+    const fixture=fixtures[Object.keys(fixtures)[i]]
+    imageInfo.push({id:href.split('/').at(-1),name:imageFiles[i].name,size:imageFiles[i].buffer.length,width:fixture.width,height:fixture.height})
+   }
+   await capture('large-images-message')
+   const mcpCall=async(name,args)=>{
+    const response=await fetch(base+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+token.access_token,
+     'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:randomUUID(),method:'tools/call',params:{name,arguments:args}})})
+    assert.equal(response.status,200);return response.json()
+   }
+   for(const file of imageInfo){
+    const parts=(await mcpCall('read_attachment',{id:file.id})).result?.content??[]
+    const preview=parts.find(part=>part.type==='image'&&part.mimeType==='image/jpeg')
+    assert.ok(preview,file.name+' MCP JPEG')
+    const decoded=await page.evaluate(async data=>{
+     const image=new Image();image.src='data:image/jpeg;base64,'+data;await image.decode()
+     const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight
+     const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0)
+     return {width:image.naturalWidth,height:image.naturalHeight,bytes:atob(data).length,
+      pixel:[...ctx.getImageData(100,100,1,1).data]}
+    },preview.data)
+    assert.ok(decoded.bytes>0&&decoded.bytes<=512*1024,file.name+' preview <=512 KiB')
+    assert.ok(Math.max(decoded.width,decoded.height)<=1568,file.name+' preview long edge <=1568')
+    const orientedWidth=file.name==='直式方向.jpg'?file.height:file.width
+    const orientedHeight=file.name==='直式方向.jpg'?file.width:file.height
+    assert.ok(Math.abs(decoded.width/decoded.height-orientedWidth/orientedHeight)<0.005,file.name+' preview aspect ratio')
+    if(file.name==='直式方向.jpg')assert.ok(decoded.height>decoded.width,'EXIF orientation 6 must produce portrait preview')
+    if(file.name==='透明白底.png')assert.ok(decoded.pixel.slice(0,3).every(channel=>channel>235),'transparent pixels must render on white')
+    const text=parts.filter(part=>part.type==='text').map(part=>part.text).join('\\n')
+    assert.match(text,/縮小版/)
+    assert.ok(text.includes(String(file.width))&&text.includes(String(file.height)),file.name+' original dimensions')
+    assert.ok(text.includes(String(file.size)),file.name+' original byte size')
+   }
+   // Oversized PDF and text show the hint while remaining sendable.
+   await input.fill('超限檔案仍可送出')
+   await picker.setInputFiles([
+    {name:'大型文件.pdf',mimeType:'application/pdf',buffer:Buffer.concat([Buffer.from('%PDF-1.7\n'),Buffer.alloc(600*1024,0x20)])},
+    {name:'大型文字.txt',mimeType:'text/plain',buffer:Buffer.alloc(600*1024,0x61)}
+   ])
+   await page.getByText('AI 讀不到這個檔案，仍可下載').nth(1).waitFor({timeout:60000})
+   assert.equal(await page.getByText('AI 讀不到這個檔案，仍可下載').count(),2)
+   assert.ok(await send.isEnabled())
+   await capture('oversize-hints')
+   for(const colorScheme of ['light','dark']){
+    await page.setViewportSize({width:780,height:360});await page.emulateMedia({colorScheme})
+    await page.getByText('AI 讀不到這個檔案，仍可下載').first().scrollIntoViewIfNeeded()
+    await screenshot('oversize-hints-780x360-'+colorScheme,780,360)
+   }
+   await send.click()
+   await page.locator('article').filter({hasText:'超限檔案仍可送出'}).locator('.file-card').nth(1).waitFor()
+   await capture('oversize-nonimage-message')
+   // Force Canvas preview encoding to fail; the original attachment must still send.
+   await input.fill('縮圖失敗仍可送出')
+   await page.evaluate(()=>{window.__tusitaOriginalToBlob=HTMLCanvasElement.prototype.toBlob;HTMLCanvasElement.prototype.toBlob=function(callback){callback(null)}})
+   await picker.setInputFiles({name:'預覽失敗.png',mimeType:'image/png',buffer:fixtures.large.buffer})
+   await page.getByText('AI 讀不到這個檔案，仍可下載').waitFor({timeout:60000})
+   assert.ok(await send.isEnabled())
+   await capture('preview-failure-hint')
+   for(const colorScheme of ['light','dark']){
+    await page.setViewportSize({width:780,height:360});await page.emulateMedia({colorScheme})
+    await page.getByText('AI 讀不到這個檔案，仍可下載').scrollIntoViewIfNeeded()
+    await screenshot('preview-failure-hint-780x360-'+colorScheme,780,360)
+   }
+   await send.click()
+   await page.locator('article').filter({hasText:'縮圖失敗仍可送出'}).locator('.file-card').waitFor()
+   await page.evaluate(()=>{HTMLCanvasElement.prototype.toBlob=window.__tusitaOriginalToBlob;delete window.__tusitaOriginalToBlob})
    await page.setViewportSize({width:1440,height:900})
    await page.getByRole('button',{name:'匯出對話'}).click()
    await page.getByText(/JSON 只含附件資訊/).waitFor()

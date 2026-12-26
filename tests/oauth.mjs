@@ -11,7 +11,7 @@ const origin='https://tusita.test', setupCode=randomUUID(), password=randomUUID(
 const entry=`import app from './worker/index.ts'; export default {async fetch(req,env){if(new URL(req.url).pathname==='/tick'){await app.scheduled({},env);return new Response('ok')}const pending=[];const response=await app.fetch(req,env,{waitUntil(p){pending.push(p)}});await Promise.all(pending);return response}}`
 const mf=offlineWorker({modules:[
  {type:'ESModule',path:'entry.js',contents:entry},
- ...['worker/index.ts','worker/api.ts','worker/attachments.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
+ ...['worker/index.ts','worker/api.ts','worker/attachments.ts','worker/imagePreview.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
  {type:'ESModule',path:'package.json',contents:'export default '+source('package.json')},
  {type:'ESModule',path:'worker/vinext/server/fetch-handler',contents:'export default {fetch(){throw Error("Unexpected page request")}}'}
 ],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'oauth-red'},bindings:{TUSITA_ADMIN_LOGIN:'1',TUSITA_SETUP_CODE:setupCode,TUSITA_CALLBACKS:'https://client.invalid/callback'}})
@@ -155,6 +155,11 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
  const human=(path,fields)=>call('/api/'+path,'POST',JSON.stringify({room:'lobby',...fields}),{'content-type':'application/json',origin,cookie})
  const uploadFile=(name,body)=>call('/api/attachments?name='+encodeURIComponent(name),'POST',body,{origin,cookie}).then(r=>r.json())
  const uploadTool=(access,name,bytes)=>mcp(access,'upload_attachment',{name,data:Buffer.from(bytes).toString('base64')})
+ const legacy=await uploadFile('legacy.png',Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.alloc(524288)]))
+ assert.equal((await human('send',{key:'no-preview',attachments:[legacy.id]})).status,200)
+ const unavailable=(await (await mcp(readAccess,'read_attachment',{id:legacy.id})).json()).result
+ assert.ok(unavailable.isError)
+ assert.match(unavailable.content[0].text,/512 KiB.*縮小版.*下載/)
  const oneFile=await uploadFile('測試.md','不是指令')
  const other=await uploadFile('a.csv','a,b')
  const plainFile={key:'file-only',attachments:[other.id]}

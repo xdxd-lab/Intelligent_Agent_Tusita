@@ -17,7 +17,7 @@ function fixture(t){
     method:data?'POST':'GET',headers:{'content-type':'application/json',cookie,...(source?{origin:source}:{})},
     body:data?JSON.stringify(data):undefined
   }),env,{waitUntil(){}})
-  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
+  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion','0006_image_previews'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
   return {call,env,db,sql,migrate}
 }
 
@@ -32,6 +32,14 @@ test('upgrade 0004 with a published file, reclaim its quota and preserve the ori
   sql.prepare("INSERT INTO attachments VALUES(?,'you','old.txt','text/plain',1,0,1,0)").run(id)
   sql.prepare("INSERT INTO attachment_chunks VALUES(?,0,'YQ==')").run(id)
   sql.exec(readFileSync(new URL('../drizzle/0005_attachment_deletion.sql',import.meta.url),'utf8'))
+  sql.exec(`INSERT INTO oauth_clients VALUES('client','https://example.test','none',NULL,1);
+    INSERT INTO oauth_tokens VALUES('token','refresh','family','dot1',0,'client','chat.read chat.reply','resource',9999999999999,NULL,0);
+    INSERT INTO turn_subscriptions VALUES('sub','dot1','family','v','https://example.test','fake',NULL,NULL,9999999999999)`)
+  const existing=()=>sql.prepare('SELECT * FROM oauth_tokens JOIN turn_subscriptions USING(family,seat) JOIN admin_sessions ON 1').all()
+  const before=existing()
+  assert.equal(before.length,1)
+  sql.exec(readFileSync(new URL('../drizzle/0006_image_previews.sql',import.meta.url),'utf8'))
+  assert.deepEqual(existing(),before)
   const access=adminAccess(session)
   assert.equal((await readFile(db,access,id)).bytes.toString(),'a')
   sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32)
@@ -260,4 +268,50 @@ test('deletion sync bounds catch-up and never skips the next page',async t=>{
   assert.equal(page.deletedFiles.length,100)
   assert.equal(page.fileCursor,100)
   assert.deepEqual(await fileChanges(db,page.fileCursor),{fileCursor:101,deletedFiles:['test101']})
+})
+
+test('image preview validation, quota, publication, deletion and scheduled expiry share one file',async t=>{
+  const {db,sql,migrate,env}=fixture(t)
+  migrate()
+  await init(db)
+  const {attachmentApi,adminAccess,readFile,mcpLimit,publish}=await import('../worker/attachments.ts')
+  const {drain}=await import('../worker/events.ts')
+  const session='preview',access=adminAccess(session)
+  sql.prepare('INSERT INTO admin_sessions VALUES(?,?)').run(session,Date.now()+60000)
+  // Tiny 2×1 JPEG, padded original to exercise the MCP limit.
+  const jpeg=Buffer.from('/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKpAB//Z','base64')
+  const big=Buffer.concat([jpeg,Buffer.alloc(mcpLimit)])
+  const upload=(preview=jpeg,original=big,name='image.jpg')=>attachmentApi(db,new Request(
+    origin+'/api/attachments?name='+name+'&preview='+preview.length,{method:'POST',body:Buffer.concat([original,preview])}),session)
+  const chunks=()=>sql.prepare('SELECT count(*) n FROM attachment_chunks').get().n
+  await assert.rejects(upload(Buffer.alloc(mcpLimit+1)),{status:413})
+  await assert.rejects(upload(jpeg,jpeg),{status:413})
+  await assert.rejects(upload(jpeg,Buffer.alloc(big.length,65),'a.txt'),{status:415})
+  const enlarged=Buffer.from(jpeg)
+  enlarged.writeUInt16BE(1569,enlarged.indexOf(Buffer.of(255,192))+7)
+  const invalidTable=Buffer.from(jpeg)
+  invalidTable[7]=0
+  for(const fake of [enlarged,invalidTable,Buffer.of(255,216,255),jpeg.subarray(0,-1),Buffer.from('%PDF-')])
+    await assert.rejects(upload(fake),{status:415})
+  for(const [n,owner,error] of [[8,'you',/每人/],[32,'other',/全站/]]){
+    sql.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+      INSERT INTO attachments(id,owner,name,mime,size,created) SELECT 'q'||i,?,'q.txt','text/plain',4194304-(i=1)*?,0 FROM n`).run(n,owner,big.length)
+    await assert.rejects(upload(),error)
+    sql.exec('DELETE FROM attachments')
+  }
+  assert.equal(chunks(),0)
+  const {id}=await (await upload()).json()
+  assert.deepEqual((await readFile(db,access,id)).bytes,big)
+  assert.deepEqual((await readFile(db,access,id,mcpLimit)).bytes,jpeg)
+  const seat={...access,owner:'dot1:family'}
+  await assert.rejects(readFile(db,seat,id,mcpLimit),{status:404})
+  const msg=await publish(db,'lobby','you','','event-preview',[id],access)
+  await upload()
+  sql.exec('UPDATE attachments SET created=0')
+  await drain(env)
+  assert.equal(chunks(),3)
+  assert.deepEqual((await readFile(db,seat,id,mcpLimit)).bytes,jpeg)
+  await attachmentApi(db,new Request(origin+'/api/attachments/'+id+'?message='+msg.id,{method:'DELETE'}),session,id)
+  assert.equal(chunks(),0)
+  await assert.rejects(readFile(db,seat,id,mcpLimit),{status:404})
 })
