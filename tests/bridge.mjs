@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs'
+import {get} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
@@ -13,19 +14,23 @@ import {offlineWorker} from './offline.mjs'
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 const compile=path=>ts.transpile(source(path).replace("from '../package.json' with {type:'json'}","from '../package.json'"),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022})
 const setupCode=randomUUID(),password=randomUUID()+randomUUID()
-// The wrapper loses one confirmed reply on request and counts refreshes.
+// On request, the wrapper loses one stored reply, refuses the next replies or delays one refresh. It also counts refreshes.
 const entry=`import app from './worker/index.ts'
-let lose=false,refreshes=0
+let lose=false,slow=false,down=0,refreshes=0
 export default {async fetch(req,env){
   const path=new URL(req.url).pathname
   if(path==='/lose'){lose=true;return new Response('ok')}
+  if(path==='/slow'){slow=true;return new Response('ok')}
+  if(path==='/down'){down=3;return new Response('ok')}
   if(path==='/refreshes')return new Response(String(refreshes))
   const body=req.method==='POST'?await req.clone().text():''
   if(path==='/oauth/token'&&body.includes('grant_type=refresh_token'))refreshes++
+  if(down&&path==='/mcp'&&body.includes('send_message')){down--;return new Response('down',{status:502})}
   const pending=[]
   const response=await app.fetch(req,env,{waitUntil(p){pending.push(p)}})
   await Promise.all(pending)
   if(lose&&path==='/mcp'&&body.includes('send_message')){lose=false;return new Response('lost',{status:502})}
+  if(slow&&path==='/oauth/token'){slow=false;await new Promise(done=>setTimeout(done,1000))}
   return response
 }}`
 const worker=['index','api','attachments','imagePreview','admin','oauth','seats','turns','events','core','input','mcp','webhooks'].map(name=>'worker/'+name+'.ts')
@@ -57,7 +62,7 @@ const api=async(path,body)=>{
   return response
 }
 const refreshes=async()=>Number(await (await fetch(site+'/refreshes')).text())
-const ask=(text,dialogueLimit)=>api('/api/send',{room:'lobby',text,key:randomUUID(),...(dialogueLimit?{dialogueLimit}:{})})
+const ask=(text,dialogueLimit,room='lobby')=>api('/api/send',{room,text,key:randomUUID(),...(dialogueLimit?{dialogueLimit}:{})})
 const replies=async()=>(await db.prepare("SELECT body FROM messages WHERE author='dot2' ORDER BY id").all()).results.map(row=>row.body)
 const stop=async()=>{
   const {run}=await db.prepare('SELECT max(run) run FROM dialogues').first()
@@ -95,13 +100,15 @@ function claude(){
     const {content,isError}=await request('tools/call',{name,arguments:args})
     return {content,isError:!!isError,text:content[0].text}
   }
+  const read=async()=>JSON.parse((await tool('read_turn')).text)
+  const answer=(turn,text)=>tool('reply_turn',{turn,text})
   const open=async()=>{
     const result=await request('initialize',{protocolVersion:'2025-11-25'})
     send({method:'notifications/initialized'})
     return result
   }
   const pushed=async count=>until(()=>pushes().length>=count,'push '+count)
-  return {...run,run,request,tool,open,pushes,pushed,close:()=>{run.child.stdin.end();return run.done}}
+  return {...run,run,request,tool,read,answer,open,pushes,pushed,close:()=>{run.child.stdin.end();return run.done}}
 }
 
 async function login(allow='yes'){
@@ -111,6 +118,9 @@ async function login(allow='yes'){
   // Neither an unrelated request nor a forged answer consumes the attempt.
   assert.equal((await fetch(callback.origin+'/favicon.ico')).status,404)
   assert.equal((await fetch(callback+'?error=access_denied&state=forged&iss='+encodeURIComponent(site))).status,404)
+  // An address that cannot be parsed must not end the login either.
+  assert.equal(await new Promise((resolve,reject)=>get({host:callback.hostname,port:callback.port,path:'//'},response=>{
+    response.resume();resolve(response.statusCode)}).on('error',reject)),404)
   const answer=await web('/oauth/authorize',{method:'POST',body:new URLSearchParams({...Object.fromEntries(url.searchParams),seat:'dot2',allow})})
   assert.equal(answer.status,303)
   assert.equal((await fetch(answer.headers.get('location'))).status,200)
@@ -118,7 +128,7 @@ async function login(allow='yes'){
   return run
 }
 
-test('local Claude Code seat signs in, wakes, replies once and recovers',{timeout:60000},async()=>{
+test('local Claude Code seat signs in, wakes, replies once and recovers',{timeout:90000},async()=>{
   await api('/api/admin/setup',{setupCode,password})
   cookie=(await api('/api/admin/login',{password})).headers.get('set-cookie').split(';')[0]
   await api('/api/seats',{id:'dot1',enabled:true})
@@ -148,10 +158,10 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   assert.equal(await start(['login',site]).done,1)
   await second.close()
 
-  const seat=early
+  let seat=early
   const secret='閒聊內容-'+randomUUID()
   let count=seat.pushes().length
-  assert.equal((await seat.tool('reply_turn',{text:'搶先'})).isError,true)
+  assert.equal((await seat.answer(1,'搶先')).isError,true)
   await ask('@小克 '+secret,3)
   await seat.pushed(count+1)
   assert.ok(!seat.pushes().join().includes(secret),'notifications must not contain chat text')
@@ -159,20 +169,19 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   await seat.pushed(count+2)
   await wait(1700)
   assert.equal(seat.pushes().length,count+2)
-  const turn=JSON.parse((await seat.tool('read_turn')).text)
+  const turn=await seat.read()
   assert.match(turn.原始問題,new RegExp(secret))
   assert.deepEqual(turn.可點名,['Dot 1'])
   assert.ok(!JSON.stringify(turn).includes('reply:'),'work identifiers stay in the bridge')
-  assert.equal((await seat.tool('reply_turn',{text:'x',run:1})).isError,true)
-  const long=await seat.tool('reply_turn',{text:'長'.repeat(2001)})
-  assert.equal(long.isError,true)
+  assert.equal((await seat.tool('reply_turn',{turn:turn.工作編號,text:'x',run:1})).isError,true)
+  assert.equal((await seat.tool('reply_turn',{text:'沒有編號'})).isError,true)
 
   // The site stores this reply, but its answer is lost.
   await fetch(site+'/lose')
-  const sent=await Promise.all([seat.tool('reply_turn',{text:'第一則 @Dot 1'}),seat.tool('reply_turn',{text:'第二則'})])
+  const sent=await Promise.all([seat.answer(turn.工作編號,'第一則 @Dot 1'),seat.answer(turn.工作編號,'第二則')])
   assert.deepEqual(sent.map(r=>r.isError),[false,true])
   assert.deepEqual(await replies(),['第一則 @Dot 1'])
-  assert.equal((await seat.tool('reply_turn',{text:'再一則'})).isError,true)
+  assert.equal((await seat.answer(turn.工作編號,'再一則')).isError,true)
   assert.match((await seat.tool('read_turn')).text,/沒有輪到/)
   await stop()
 
@@ -180,19 +189,72 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   count=seat.pushes().length
   await ask('@小克 舊工作')
   await seat.pushed(count+1)
-  await seat.tool('read_turn')
+  const old=await seat.read()
   await stop()
   await ask('@小克 新工作')
-  assert.match((await seat.tool('reply_turn',{text:'舊回覆'})).text,/重新呼叫 read_turn/)
+  assert.match((await seat.answer(old.工作編號,'舊回覆')).text,/重新呼叫 read_turn/)
   assert.equal((await replies()).length,1)
-  assert.match((await seat.tool('read_turn')).text,/新工作/)
-  // Read work is not announced again.
-  await wait(200)
-  count=seat.pushes().length
-  await wait(1700)
-  assert.equal(seat.pushes().length,count)
-  assert.equal((await seat.tool('reply_turn',{text:'新回覆'})).isError,false)
+  const fresh=await seat.read()
+  assert.match(fresh.原始問題,/新工作/)
+  assert.notEqual(fresh.工作編號,old.工作編號)
+  assert.equal((await seat.answer(fresh.工作編號,'新回覆')).isError,false)
   assert.deepEqual(await replies(),['第一則 @Dot 1','新回覆'])
+
+  // Work that was read but not answered is announced once more, never a third time.
+  count=seat.pushes().length
+  await ask('@小克 忘了回')
+  await seat.pushed(count+1)
+  await wait(900)
+  await seat.read()
+  await wait(700)
+  assert.equal(seat.pushes().length,count+1,'reading restarts the interval')
+  await seat.pushed(count+2)
+  const forgotten=await seat.read()
+  await wait(1700)
+  assert.equal(seat.pushes().length,count+2)
+  assert.equal((await seat.answer(forgotten.工作編號,'補回')).isError,false)
+
+  // An outage outlasts the retries. The next announcement confirms the original text.
+  count=seat.pushes().length
+  await ask('@小克 斷線')
+  await seat.pushed(count+1)
+  const offline=await seat.read()
+  await fetch(site+'/down')
+  assert.match((await seat.answer(offline.工作編號,'斷線原文')).text,/尚未確認/)
+  assert.equal(seat.pushes().length,count+1,'no announcement while sending')
+  await wait(700)
+  assert.equal(seat.pushes().length,count+1,'sending restarts the interval')
+  await seat.pushed(count+2)
+  assert.equal((await seat.read()).工作編號,offline.工作編號)
+  assert.match((await seat.answer(offline.工作編號,'另一段文字')).text,/先前的原文/)
+  assert.equal((await replies()).at(-1),'斷線原文')
+
+  // Unusable text never leaves the bridge, so an outage cannot make it the text to confirm.
+  await ask('@小克 太長')
+  const strict=await seat.read()
+  await fetch(site+'/down')
+  for(const text of ['長'.repeat(2001),' \n '])assert.match((await seat.answer(strict.工作編號,text)).text,/2000 字/)
+  assert.match((await seat.answer(strict.工作編號,'短')).text,/尚未確認/)
+  assert.match((await seat.answer(strict.工作編號,'短')).text,/已送出/)
+
+  // Two rooms wait at once. An answer to the first is refused after the second was read.
+  count=seat.pushes().length
+  await ask('@小克 甲工作')
+  await seat.pushed(count+1)
+  const first=await seat.read()
+  await ask('@小克 乙工作',undefined,'ideas')
+  await seat.pushed(count+3)
+  const next=await seat.read()
+  assert.match(next.原始問題,/乙工作/)
+  const sofar=(await replies()).length
+  assert.match((await seat.answer(first.工作編號,'答甲')).text,/編號不符/)
+  assert.equal((await replies()).length,sofar)
+  assert.equal((await seat.answer(next.工作編號,'答乙')).isError,false)
+  const again=await seat.read()
+  assert.match(again.原始問題,/甲工作/)
+  assert.equal((await seat.answer(again.工作編號,'答甲')).isError,false)
+  assert.deepEqual((await db.prepare("SELECT room,body FROM messages WHERE author='dot2' ORDER BY id DESC LIMIT 2").all()).results,
+    [{room:'lobby',body:'答甲'},{room:'ideas',body:'答乙'}])
 
   // Attachments are limited to the current turn.
   const upload=async(name,body)=>(await (await web('/api/attachments?name='+name,{method:'POST',body})).json()).id
@@ -200,7 +262,10 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   await api('/api/send',{room:'lobby',text:'@小克 看附件',key:randomUUID(),attachments:[note,pdf]})
   assert.equal((await seat.tool('read_file',{id:note})).isError,true)
   await seat.tool('read_turn')
-  assert.match((await seat.tool('read_file',{id:note})).text,/只顯示前 20,000 字/)
+  const shown=(await seat.tool('read_file',{id:note})).text
+  assert.match(shown,/只顯示前 10,000 字/)
+  assert.equal(shown.split('字'.repeat(10000)).length,2)
+  assert.ok(shown.length<10100)
   assert.match((await seat.tool('read_file',{id:pdf})).text,/PDF/)
   assert.equal((await seat.tool('read_file',{id:other})).isError,true)
 
@@ -211,6 +276,20 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   assert.ok(reads.every(r=>!r.isError))
   await wait(400)
   assert.equal(await refreshes(),before+1)
+
+  // Closing the window during a rotation must save the new token first. Otherwise the next start revokes the seat.
+  for(const end of [run=>run.child.stdin.end(),...['SIGTERM','SIGINT','SIGHUP'].map(signal=>run=>run.child.kill(signal))]){
+    const seen=await refreshes()
+    await fetch(site+'/slow')
+    await db.prepare("UPDATE oauth_tokens SET expires=1 WHERE kind='access'").run()
+    await until(async()=>await refreshes()>seen,'rotation')
+    end(seat.run)
+    await seat.run.done
+    seat=claude()
+    await seat.open()
+    await until(()=>seat.run.err.includes('connected'),'restart')
+    assert.equal((await seat.tool('read_turn')).isError,false)
+  }
 
   // Revocation ends polling and asks once for a new login. Login then revives the same window.
   count=seat.pushes().length

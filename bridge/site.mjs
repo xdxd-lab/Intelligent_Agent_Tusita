@@ -39,6 +39,8 @@ export class Site{
   #refresh(){
     return this.#refreshing??=this.#rotate().finally(()=>{this.#refreshing=undefined})
   }
+  // Settles once no rotation is waiting to be saved.
+  async saved(){await this.#refreshing?.catch(()=>{})}
   async #rotate(){
     const {status,data}=await tokenRequest(this.credentials,{grant_type:'refresh_token',refresh_token:this.credentials.refresh})
     if(status!==200){

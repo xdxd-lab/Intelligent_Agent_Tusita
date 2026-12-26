@@ -33,9 +33,9 @@ export async function login(address){
     const answer=new Promise((resolve,reject)=>{
       timer=setTimeout(()=>reject(new Error('等候登入超過 5 分鐘，請重新執行。')),300000)
       server.on('request',(request,response)=>{
-        const target=new URL(request.url,redirect),query=target.searchParams
+        const target=URL.parse(request.url,redirect),query=target?.searchParams
         // Requests without this login's state cannot use up or cancel the attempt.
-        if(request.method!=='GET'||target.pathname!=='/callback'||query.get('state')!==state||query.get('iss')!==site){
+        if(request.method!=='GET'||target?.pathname!=='/callback'||query.get('state')!==state||query.get('iss')!==site){
           response.writeHead(404).end();return
         }
         response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer'})
