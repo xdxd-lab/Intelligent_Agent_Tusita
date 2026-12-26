@@ -1,3 +1,4 @@
+import {imagePreview} from './imagePreview'
 import {useEffect,useRef,useState} from 'react'
 import {Download,Trash2,FileText,ImageIcon,Paperclip,RotateCw,X} from 'lucide-react'
 import type {FileInfo} from '../worker/attachments'
@@ -52,7 +53,7 @@ export function Attachments({files,manage}:{files:FileInfo[];manage?:Management}
   </div>
 }
 
-type Pending={key:string;file:File;progress:number;error?:string;saved?:FileInfo}
+type Pending={key:string;file:File;progress:number;preview?:boolean;error?:string;saved?:FileInfo}
 type Queues=Record<string,Pending[]>
 
 export function useUploads(room:string,enabled:boolean,busy:boolean,notify:Notifier,changed:()=>void){
@@ -69,7 +70,7 @@ export function useUploads(room:string,enabled:boolean,busy:boolean,notify:Notif
     all.current={...all.current,[room]:next}
     setQueues(all.current)
   }
-  function upload(item:Pending){
+  async function upload(item:Pending,originalOnly=false){
     const {file,key}=item
     const patch=(change:Partial<Pending>)=>update(all.current[room].map(f=>f.key===key?{...f,...change}:f))
     if(!file.size||file.size>4194304){
@@ -79,16 +80,22 @@ export function useUploads(room:string,enabled:boolean,busy:boolean,notify:Notif
     patch({error:undefined,progress:0})
     const xhr=new XMLHttpRequest()
     transfers.current.set(key,xhr)
-    xhr.open('POST','/api/attachments?name='+encodeURIComponent(file.name))
+    const preview=originalOnly?undefined:await imagePreview(file).catch(()=>undefined)
+    if(transfers.current.get(key)!==xhr)return
+    patch({preview:!!preview})
+    const body=preview?new Blob([file,preview]):file
+    xhr.open('POST','/api/attachments?name='+encodeURIComponent(file.name)+(preview?'&preview='+preview.size:''))
     xhr.responseType='json'
     xhr.timeout=60000
-    xhr.upload.onprogress=e=>patch({progress:Math.min(99,Math.round(e.loaded/file.size*100))})
+    xhr.upload.onprogress=e=>patch({progress:Math.min(99,Math.round(e.loaded/body.size*100))})
     xhr.onloadend=()=>{
       transfers.current.delete(key)
+      // Some browsers encode progressive JPEG. A rejected preview saved neither part.
+      if(preview&&xhr.status===415){void upload(item,true);return}
       if(xhr.status===201&&xhr.response?.id)patch({saved:xhr.response,progress:100})
       else patch({error:xhr.response?.error||'上傳中斷，請重試'})
     }
-    xhr.send(file)
+    xhr.send(body)
   }
 
   function add(files:File[]){
@@ -98,7 +105,7 @@ export function useUploads(room:string,enabled:boolean,busy:boolean,notify:Notif
     const entries=files.map(file=>({key:crypto.randomUUID(),file,progress:0}))
     changed()
     update([...existing,...entries])
-    entries.forEach(upload)
+    entries.forEach(item=>void upload(item))
   }
   function remove(item:Pending){
     const active=transfers.current.get(item.key)
@@ -116,7 +123,8 @@ export function useUploads(room:string,enabled:boolean,busy:boolean,notify:Notif
       <FileText size={17}/>
       <div><b title={item.file.name}>{item.file.name}</b>
         {item.error?<small role="alert">{item.error}</small>:item.saved
-          ?<small>{size(item.file.size)} · 已上傳</small>
+          ?<><small>{size(item.file.size)} · 已上傳{item.preview?' · AI 用縮小版':''}</small>
+            {item.file.size>524288&&!item.preview&&<small role="status">AI 讀不到這個檔案，仍可下載</small>}</>
           :<small role="status">上傳中 {item.progress}%</small>}
       </div>
       {item.error&&<IconButton label={'重試上傳 '+item.file.name} disabled={busy} onClick={()=>upload(item)}><RotateCw size={16}/></IconButton>}

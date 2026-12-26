@@ -1,3 +1,4 @@
+import {validatePreview} from './imagePreview.ts'
 import {Buffer} from 'node:buffer'
 import {clean,cursor,InputError,readBytes} from './input.ts'
 
@@ -23,28 +24,34 @@ function sniff(name:string,bytes:Uint8Array){
   throw new InputError('檔案內容與格式不符，請用 PNG、JPEG、WebP、PDF 或 UTF-8 的 txt、md、csv、json',415)
 }
 
-export async function saveFile(db:D1Database,{owner,guard}:Access,filename:unknown,bytes:Uint8Array){
+export async function saveFile(db:D1Database,{owner,guard}:Access,filename:unknown,bytes:Uint8Array,preview?:Uint8Array){
   if(!bytes.length||bytes.length>maxFile)throw new InputError('單檔須介於 1 byte 到 4 MiB',413)
   if(typeof filename!=='string'||!filename.trim()||filename.length>120||/[\p{C}\\/]/u.test(filename))
     throw new InputError('請使用不超過 120 字的檔名')
   const name=filename.trim(),mime=sniff(name,bytes),id=crypto.randomUUID(),size=bytes.length
+  if(preview&&(size<=mcpLimit||!preview.length||preview.length>mcpLimit))throw new InputError('僅大圖可附 1 byte 至 512 KiB 的縮小版',413)
+  const dimensions=preview?validatePreview(mime,bytes,preview):null
+  const total=size+(preview?.length??0)
   // Private reads use the grant family. The unpublished quota spans all grants of the seat.
   const uploader=owner.split(':')[0]
-  const pending=`(SELECT count(*)<16 AND coalesce(sum(size),0)+?<=33554432 FROM attachments
+  const pending=`(SELECT count(*)<16 AND coalesce(sum(size+preview_size),0)+?<=33554432 FROM attachments
     WHERE message IS NULL AND (owner=? OR owner GLOB ?))`
-  const quotaArgs=[size,uploader,uploader+':*']
-  const statements=[db.prepare(`INSERT INTO attachments(id,owner,name,mime,size,created)
-    SELECT ?,?,?,?,?,? WHERE (${guard.sql}) AND (SELECT coalesce(sum(size),0) FROM attachments WHERE deleted IS NULL)+?<=134217728 AND ${pending}`)
-    .bind(id,owner,name,mime,size,Date.now(),...guard.args,size,...quotaArgs)]
+  const quotaArgs=[total,uploader,uploader+':*']
+  const statements=[db.prepare(`INSERT INTO attachments(id,owner,name,mime,size,created,preview_size,dimensions)
+    SELECT ?,?,?,?,?,?,?,? WHERE (${guard.sql}) AND (SELECT coalesce(sum(size+preview_size),0) FROM attachments WHERE deleted IS NULL)+?<=134217728 AND ${pending}`)
+    .bind(id,owner,name,mime,size,Date.now(),preview?.length??0,dimensions,...guard.args,total,...quotaArgs)]
   for(let start=0;start<size;start+=chunk){
     const data=Buffer.from(bytes.subarray(start,start+chunk)).toString('base64')
     statements.push(db.prepare('INSERT INTO attachment_chunks(file,part,data) SELECT id,?,? FROM attachments WHERE id=?')
       .bind(start/chunk,data,id))
   }
+  // Part -1 shares the attachment's publication and deletion lifecycle.
+  if(preview)statements.push(db.prepare('INSERT INTO attachment_chunks(file,part,data) SELECT id,-1,? FROM attachments WHERE id=?')
+    .bind(Buffer.from(preview).toString('base64'),id))
   const [saved]=await db.batch(statements)
   if(!saved.meta.changes){
     if(!await db.prepare('SELECT 1 WHERE '+guard.sql).bind(...guard.args).first())throw new InputError('授權已失效',401)
-    if(await db.prepare('SELECT 1 WHERE (SELECT coalesce(sum(size),0) FROM attachments WHERE deleted IS NULL)+?>134217728').bind(size).first())
+    if(await db.prepare('SELECT 1 WHERE (SELECT coalesce(sum(size+preview_size),0) FROM attachments WHERE deleted IS NULL)+?>134217728').bind(total).first())
       throw new InputError('全站附件容量不足，總上限為 128 MiB',413)
     throw new InputError('每人未發布附件上限為 16 個、合計 32 MiB，請先移除或發布附件',413)
   }
@@ -52,15 +59,17 @@ export async function saveFile(db:D1Database,{owner,guard}:Access,filename:unkno
 }
 
 export async function readFile(db:D1Database,{owner,guard}:Access,id:string,limit=maxFile){
-  const file=await db.prepare(`SELECT id,name,mime,size FROM attachments WHERE id=? AND deleted IS NULL AND (message IS NOT NULL OR owner=?)
-    AND (${guard.sql})`).bind(id,owner,...guard.args).first<FileInfo>()
+  const file=await db.prepare(`SELECT id,name,mime,size,preview_size,dimensions FROM attachments WHERE id=? AND deleted IS NULL AND (message IS NOT NULL OR owner=?)
+    AND (${guard.sql})`).bind(id,owner,...guard.args).first<FileInfo&{preview_size:number;dimensions:string|null}>()
   if(!file)throw new InputError('找不到附件',404)
-  if(file.size>limit)throw new InputError('超過 512 KiB，請登入網頁下載',413)
-  const parts=await db.prepare(`SELECT data FROM attachment_chunks WHERE file=? AND (${guard.sql}) ORDER BY part`)
+  const reduced=file.size>limit
+  if(reduced&&(!file.preview_size||file.preview_size>limit))throw new InputError('原檔超過 512 KiB，沒有可讀的縮小版，請登入網頁下載',413)
+  const parts=await db.prepare(`SELECT data FROM attachment_chunks WHERE file=? AND ${reduced?'part=-1':'part>=0'} AND (${guard.sql}) ORDER BY part`)
     .bind(id,...guard.args).all<{data:string}>()
   const bytes=Buffer.concat(parts.results.map(p=>Buffer.from(p.data,'base64')))
-  if(bytes.length!==file.size)throw new InputError('附件無法讀取',404)
-  return {file,bytes}
+  if(bytes.length!==(reduced?file.preview_size:file.size))throw new InputError('附件無法讀取',404)
+  const {id:fileId,name,mime,size,dimensions}=file
+  return {file:{id:fileId,name,mime,size},bytes,reduced,dimensions}
 }
 
 export const adminAccess=(session:string)=>({owner:'you',guard:{
@@ -69,8 +78,13 @@ export const adminAccess=(session:string)=>({owner:'you',guard:{
 
 export async function attachmentApi(db:D1Database,request:Request,session:string,id?:string){
   if(!id){
-    const bytes=await readBytes(request,maxFile)
-    const file=await saveFile(db,adminAccess(session),new URL(request.url).searchParams.get('name'),bytes)
+    const params=new URL(request.url).searchParams
+    const length=params.has('preview')?cursor(params.get('preview'),1):0
+    if(length>mcpLimit)throw new InputError('縮小版超過 512 KiB',413)
+    const bytes=await readBytes(request,maxFile+length)
+    if(length&&length>=bytes.length)throw new InputError('缺少原始檔')
+    const file=await saveFile(db,adminAccess(session),params.get('name'),bytes.subarray(0,bytes.length-length),
+      length?bytes.subarray(-length):undefined)
     return Response.json(file,{status:201,headers:{'Cache-Control':'no-store'}})
   }
   if(request.method==='DELETE'){
@@ -81,7 +95,7 @@ export async function attachmentApi(db:D1Database,request:Request,session:string
       const mid=cursor(message,1)
       const [marked]=await db.batch([
         db.prepare(`UPDATE attachments SET deleted=(SELECT coalesce(max(deleted),0)+1 FROM attachments WHERE deleted IS NOT NULL),
-          name='',mime='' WHERE id=? AND message=? AND deleted IS NULL AND ${guard.sql}`)
+          name='',mime='',dimensions=NULL,preview_size=0 WHERE id=? AND message=? AND deleted IS NULL AND ${guard.sql}`)
           .bind(id,mid,...guard.args),
         db.prepare(`DELETE FROM attachment_chunks WHERE file=? AND EXISTS(
           SELECT 1 FROM attachments WHERE id=? AND message=? AND deleted IS NOT NULL)`).bind(id,id,mid)
