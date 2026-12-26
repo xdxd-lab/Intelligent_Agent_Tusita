@@ -1,6 +1,7 @@
+import {setTimeout as wait} from 'node:timers/promises'
 import {save} from './store.mjs'
 
-export const relogin='席位授權已失效，請在終端機執行轉接程式的 login 重新登入。'
+export const relogin='席位授權已失效，請關閉這個視窗，再從啟動檔重新登入。'
 export class LoginNeeded extends Error{constructor(){super(relogin)}}
 export class Rejected extends Error{}
 export class Unavailable extends Error{constructor(){super('暫時連不上 Tusita')}}
@@ -29,6 +30,17 @@ export const tokenRequest=(credentials,fields)=>post(credentials.site+'/oauth/to
 export function withTokens(credentials,data){
   if(typeof data.access_token!=='string'||typeof data.refresh_token!=='string')throw new Unavailable()
   return {...credentials,access:data.access_token,refresh:data.refresh_token,expires:Date.now()+(Number(data.expires_in)||3600)*1000}
+}
+
+// An exit between rotation and saving would leave a used refresh token, and reusing it revokes the seat.
+export function saveBeforeExit(source){
+  const signals=['SIGTERM','SIGINT','SIGHUP']
+  const stop=async()=>{
+    await Promise.race([source.saved(),wait(5000)])
+    process.exit()
+  }
+  for(const signal of signals)process.on(signal,stop)
+  return {stop,done(){for(const signal of signals)process.off(signal,stop)}}
 }
 
 export class Site{

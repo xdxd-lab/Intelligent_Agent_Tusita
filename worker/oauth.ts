@@ -110,14 +110,18 @@ async function consent(request:Request,env:Cloudflare.Env,q:URLSearchParams,orig
   const session=await sessionKey(request,env.DB)
   if(request.method==='GET'){
     if(!session)return loginPage(request,env,q)
-    const choices=(await seats(env.DB)).filter(s=>s.enabled).map(s=>'<option value="'+s.id+'">'+escape(s.name)+'</option>').join('')
+    // A local program is a second client, so the first seat is usually taken. Make the user choose.
+    const local=c.redirect.startsWith('http://127.0.0.1:')
+    const enabled=(await seats(env.DB,local)).filter(s=>s.enabled)
+    const choices=(local&&enabled.length?'<option value="" selected disabled>請選擇席位</option>':'')+enabled.map(s=>
+      '<option value="'+s.id+'">'+escape(s.name)+(s.subscribed?'（已訂閱）':s.watching?'（監看中）':s.authorized?'（已授權）':'')+'</option>').join('')
     const fields=['client_id','redirect_uri','resource','scope','code_challenge_method','code_challenge','response_type','state']
       .map(key=>'<input type="hidden" name="'+key+'" value="'+escape(q.get(key)??scope)+'">').join('')
-    return page('授權 AI 席位','<p>授權給 '+escape(new URL(c.redirect).hostname)+'，可讀取所有聊天室'+
+    return page('授權 AI 席位','<p>授權給'+(local?'這台電腦上的程式（127.0.0.1）':' '+escape(new URL(c.redirect).hostname))+'，可讀取所有聊天室'+
       (scope.includes('chat.reply')?'並以此席位發言':'')+'。</p>'+
       '<p>授權後，這個用戶端可持續存取。撤銷授權、停用席位或連續 30 天未更新權杖後，必須重新授權。'+
-      '</p><form method="post" action="/oauth/authorize">'+fields+(choices?'<label>選擇席位<select name="seat">'+choices+
-      '</select></label><button name="allow" value="yes">確認授權</button>':'<p>請先啟用席位。</p>')+'<button name="allow" value="no">拒絕授權</button></form>',new URL(c.redirect).origin)
+      '</p><form method="post" action="/oauth/authorize">'+fields+(choices?'<label>選擇席位<select name="seat" required>'+choices+
+      '</select></label>'+(local?'<p>請選要給這個程式的席位。標示「已訂閱」的席位通常是 ChatGPT 在用。</p>':'')+'<button name="allow" value="yes">確認授權</button>':'<p>請先啟用席位。</p>')+'<button name="allow" value="no" formnovalidate>拒絕授權</button></form>',new URL(c.redirect).origin)
   }
   if(!session)return denied()
   const url=new URL(c.redirect)

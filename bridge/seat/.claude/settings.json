@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "allow": ["mcp__tusita__read_turn", "mcp__tusita__reply_turn", "mcp__tusita__read_file"]
+  }
+}

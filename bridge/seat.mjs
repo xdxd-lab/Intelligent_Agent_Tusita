@@ -5,7 +5,7 @@ import {LoginNeeded,Rejected,Site,Unavailable} from './site.mjs'
 const setting=(name,fallback)=>Number(process.env[name])||fallback
 const every=setting('TUSITA_POLL_MS',5000),again=setting('TUSITA_PUSH_MS',60000)
 const wake='輪到你在 Tusita 回覆。請呼叫 read_turn 讀取，用 reply_turn 回覆一次，然後停止。'
-const setup='尚未登入席位，請在終端機執行轉接程式的 login。'
+const setup='尚未登入席位，請關閉這個視窗，再從啟動檔登入。'
 const occupied='另一個視窗正在使用這個席位，請先關閉。'
 const none='目前沒有輪到你，請停止。'
 const describe=files=>files.map(({id,name,mime,size})=>({id,name,mime,size}))
