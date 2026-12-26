@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  acceptsRooms, clockChanged, api, deliveryError, relayTime, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
+  nextFileCursor, markDeleted, acceptsRooms, clockChanged, api, deliveryError, relayTime, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
   parseReply, pingPoints, quotedMessage, relayStats, roomError, sampleStats,
   speaker, toTranscript, withQuote, botUsage, defaults, loadStatus, parseStatus, saveStatus, statusRows, statusValue, usageValue
 } from '../app/model.ts'
@@ -245,4 +245,18 @@ test('idle polls wake the view only at midnight, relay expiry or a missing reply
   assert.equal(clockChanged(t+300,t+500,rooms,t+500),true)
   assert.equal(clockChanged(t+500,t+800,rooms,t+500),false)
   assert.equal(clockChanged(t,t+1000,[],Infinity),true)
+})
+
+test('a second initial snapshot cannot skip deletions, including during a history load',()=>{
+  const initial=nextFileCursor(undefined,{fileCursor:0})
+  const second=nextFileCursor(initial,{fileCursor:1})
+  assert.equal(second,0)
+  const delta={fileCursor:1,deletedFiles:['gone']}
+  assert.equal(nextFileCursor(second,delta),1)
+  const stale=[msg(1,{attachments:[{id:'gone',name:'previous.png',mime:'image/png',size:99}]}),msg(2)]
+  const removed=new Set(delta.deletedFiles)
+  const corrected=markDeleted(stale,removed)
+  assert.deepEqual(corrected[0].attachments,[{id:'gone',name:'附件已刪除',mime:'',size:0,deleted:true}])
+  assert.equal(corrected[1],stale[1])
+  assert.equal(markDeleted(corrected,removed),corrected)
 })

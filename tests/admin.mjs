@@ -17,9 +17,33 @@ function fixture(t){
     method:data?'POST':'GET',headers:{'content-type':'application/json',cookie,...(source?{origin:source}:{})},
     body:data?JSON.stringify(data):undefined
   }),env,{waitUntil(){}})
-  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
+  const migrate=()=>{for(const f of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion'])sql.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'))}
   return {call,env,db,sql,migrate}
 }
+
+test('upgrade 0004 with a published file, reclaim its quota and preserve the original receipt',async t=>{
+  const {db,sql}=roomDB(t)
+  for(const name of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments'])
+    sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
+  await init(db)
+  const {saveFile,readFile,attachmentApi,matchFiles,adminAccess}=await import('../worker/attachments.ts')
+  const session='local-test',id=crypto.randomUUID()
+  sql.prepare('INSERT INTO admin_sessions VALUES(?,?)').run(session,Date.now()+60000)
+  sql.prepare("INSERT INTO attachments VALUES(?,'you','old.txt','text/plain',1,0,1,0)").run(id)
+  sql.prepare("INSERT INTO attachment_chunks VALUES(?,0,'YQ==')").run(id)
+  sql.exec(readFileSync(new URL('../drizzle/0005_attachment_deletion.sql',import.meta.url),'utf8'))
+  const access=adminAccess(session)
+  assert.equal((await readFile(db,access,id)).bytes.toString(),'a')
+  sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32)
+    INSERT INTO attachments(id,owner,name,mime,size,created) SELECT 'other'||i,'other','q.txt','text/plain',4194304-(i=1),0 FROM n`)
+  const upload=()=>saveFile(db,access,'new.txt',Uint8Array.of(65))
+  await assert.rejects(upload,/全站/)
+  const request=new Request(origin+'/api/attachments/'+id+'?message=1',{method:'DELETE'})
+  assert.equal((await attachmentApi(db,request,session,id)).status,204)
+  await matchFiles(db,1,[id])
+  assert.equal((await upload()).size,1)
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM messages').get().n,7)
+})
 
 test('new mode requires a session even with a forged legacy identity or missing setup configuration',async t=>{
   const {call,env}=fixture(t)
@@ -220,4 +244,20 @@ test('seat metadata and room list are versioned together for each tab',async t=>
   }
   assert.deepEqual((await state(old)).seats,current.seats)
   assert.deepEqual((await state()).rooms,current.rooms)
+})
+
+test('deletion sync bounds catch-up and never skips the next page',async t=>{
+  const {sql,db,migrate}=fixture(t)
+  migrate()
+  await init(db)
+  const {fileChanges}=await import('../worker/attachments.ts')
+  sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<101)
+    INSERT INTO messages(id,room,author,body,sent,event) SELECT i+10,'lobby','you','',0,'test'||i FROM n`)
+  sql.exec(`INSERT INTO attachments(id,owner,name,mime,size,created,message,position,deleted)
+    SELECT event,'you','','',1,0,id,0,id-10 FROM messages WHERE id>10`)
+  assert.deepEqual(await fileChanges(db),{fileCursor:101})
+  const page=await fileChanges(db,0)
+  assert.equal(page.deletedFiles.length,100)
+  assert.equal(page.fileCursor,100)
+  assert.deepEqual(await fileChanges(db,page.fileCursor),{fileCursor:101,deletedFiles:['test101']})
 })

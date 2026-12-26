@@ -1,4 +1,4 @@
-import {metadataFor,matchFiles,messageBody,type FileInfo} from './attachments.ts'
+import {fileChanges,metadataFor,matchFiles,messageBody,type FileInfo} from './attachments.ts'
 import {currentTurn} from './turns.ts'
 import type {Seat} from './seats.ts'
 import {ruleReply} from '../lib/mentions.ts'
@@ -70,7 +70,7 @@ async function roomVersion(list:Room[], now:number, roster?:Seat[]) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('')
 }
 
-export async function snapshot(db:D1Database, id:string, after:number, owner?:string, knownVersion?:unknown, roster?:Seat[]) {
+export async function snapshot(db:D1Database, id:string, after:number, owner?:string, knownVersion?:unknown, roster?:Seat[], fileCursor?:number) {
   const list = await rooms(db, owner)
   const room = list.find(r => r.id === id)
   if (!room) throw new InputError('找不到房間', 404)
@@ -82,11 +82,12 @@ export async function snapshot(db:D1Database, id:string, after:number, owner?:st
   `).bind(id, after, room.latest, pageSize+1).all<Msg>()).results
   const truncated = messages.length > pageSize
   if (truncated) messages.pop()
+  const changes=roster?await fileChanges(db,fileCursor):undefined
   if(roster)await attach(db,messages)
   const now = Date.now()
   const roomsVersion = await roomVersion(list, now, roster)
   const unchanged = typeof knownVersion === 'string' && knownVersion.length === 64 && knownVersion === roomsVersion
-  return {...(roster?{dialogue:await currentTurn(db,id)}:{}),rooms:unchanged ? undefined : list, ...(roster&&!unchanged?{seats:roster}:{}), roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
+  return {...changes,...(roster?{dialogue:await currentTurn(db,id)}:{}),rooms:unchanged ? undefined : list, ...(roster&&!unchanged?{seats:roster}:{}), roomsVersion, room:id, now, messages:messages.reverse(), truncated, mcpConfigured:!!owner}
 }
 
 export async function post(db:D1Database, room:string, author:string, body:string, event:string) {

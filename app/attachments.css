@@ -32,3 +32,13 @@
   .file-tray{padding-block:1px 3px}
   .file-chip{padding-block:2px}
 }
+
+.file-deleted{padding:9px 12px;color:var(--muted);background:var(--tint);border-radius:12px;font-size:.875rem}
+.file-delete{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;border-top:1px solid var(--edge);padding:3px 6px}
+.file-delete p{width:100%;font-size:.85rem;line-height:1.5;padding:6px;color:var(--text)}
+.file-delete button{min-height:40px;padding:0 8px;gap:6px;font-weight:600;font-size:.875rem}
+.file-delete button:last-child,.file-delete [role=alert]{color:var(--red)}
+
+.dialog-content>.file-list{margin-bottom:12px}
+.dialog-content>.file-list .file-card{width:100%}
+.dialog-content>.file-list .file-delete{scroll-margin-bottom:64px}

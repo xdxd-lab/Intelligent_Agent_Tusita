@@ -51,7 +51,8 @@ function live(request:Request, db:D1Database, owner?:string, session?:string) {
       if (e.data.length > 256 && JSON.stringify({...query,roomsVersion:undefined}).length > 256) {
         throw new InputError('格式錯誤')
       }
-      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db,true) : undefined)
+      const state = await snapshot(db, roomId(query.room), cursor(query.after ?? 0), owner, query.roomsVersion, session ? await seats(db,true) : undefined,
+        session&&query.fileCursor!=null?cursor(query.fileCursor):undefined)
       if (server.readyState === WebSocket.OPEN) server.send(JSON.stringify(state))
     } catch (error) {
       if (error instanceof InputError || error instanceof SyntaxError) server.close(1008, 'invalid request')
@@ -182,7 +183,8 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (path === '/api/state') {
       const after = cursor(params.get('after') ?? 0)
       if (!params.has('after')) await init(db)
-      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db,true) : undefined))
+      return json(await snapshot(db, id, after, owner, params.get('roomsVersion'), enabled ? await seats(db,true) : undefined,
+        enabled&&params.has('fileCursor')?cursor(params.get('fileCursor')):undefined))
     }
     const before = cursor(params.get('before') ?? Number.MAX_SAFE_INTEGER, 1)
     return json(await history(db, id, before, undefined, enabled))

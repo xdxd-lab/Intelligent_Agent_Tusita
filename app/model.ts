@@ -111,7 +111,7 @@ export function mergeMessages(before:Msg[],incoming:Msg[]){
   return fresh.length?before.concat(fresh).sort((a,b)=>a.id-b.id):before
 }
 export type Feed = {id:string; loaded:boolean; items:Msg[]; older:boolean}
-export type Snapshot = {dialogue?:import('../worker/turns').Turn|null;seats?:Seat[]; rooms?:Room[]; roomsVersion?:string; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
+export type Snapshot = {fileCursor?:number;deletedFiles?:string[];dialogue?:import('../worker/turns').Turn|null;seats?:Seat[]; rooms?:Room[]; roomsVersion?:string; room:string; now:number; messages:Msg[]; truncated?:boolean; mcpConfigured?:boolean}
 
 // A concurrent response may omit a list that a newer request has already replaced.
 // Reject the entire delta in that case and ask for the full list on the next poll.
@@ -122,6 +122,25 @@ export function acceptsRooms(update:Snapshot,version?:string){
 export function clockChanged(previous:number, now:number, rooms:Room[], replyAt:number){
   return !previous || date(previous)!==date(now) || previous<replyAt && now>=replyAt ||
     rooms.some(room=>(room.until_at>previous)!==(room.until_at>now))
+}
+
+// Concurrent initial requests have no delta. Only the first may establish a
+// baseline; advancing it twice could skip a deletion between two snapshots.
+export function nextFileCursor(previous:number|undefined,update:Pick<Snapshot,'fileCursor'|'deletedFiles'>){
+  if(previous===undefined)return update.fileCursor
+  return update.deletedFiles?Math.max(previous,update.fileCursor??0):previous
+}
+
+export function markDeleted(items:Msg[],ids:Set<string>){
+  if(!ids.size)return items
+  let changed=false
+  const result=items.map(m=>{
+    if(!m.attachments?.some(f=>!f.deleted&&ids.has(f.id)))return m
+    changed=true
+    return {...m,attachments:m.attachments.map(f=>ids.has(f.id)?
+      {id:f.id,name:'附件已刪除',size:0,mime:'',deleted:true as const}:f)}
+  })
+  return changed?result:items
 }
 
 export function applySnapshot(old:Feed, update:Snapshot):Feed {

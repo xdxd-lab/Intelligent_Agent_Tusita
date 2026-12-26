@@ -1,6 +1,6 @@
 import {seatResolver} from './seatNames'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { acceptsRooms,clockChanged,replyWaitMs,unanswered,api,historyPage,applySnapshot,prependHistory,persist,stored,type Feed,type Seat,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
+import { acceptsRooms,clockChanged,replyWaitMs,unanswered,api,historyPage,nextFileCursor,markDeleted,applySnapshot,prependHistory,persist,stored,type Feed,type Seat,type Snapshot,type Room,type Msg,type Connection,type Notifier } from './model'
 const fresh=(id:string):Feed=>({id,loaded:false,items:[],older:false})
 const none:Msg[]=[]
 export function useSpace(id:string,notify:Notifier){
@@ -14,6 +14,8 @@ export function useSpace(id:string,notify:Notifier){
   const [transport,setTransport]=useState<Connection>('連線中')
   const [mcpConfigured,setMcpConfigured]=useState(false)
   const [paging,setPaging]=useState(false)
+  // A history request may finish after a deletion from another tab.
+  const removed=useRef(new Set<string>())
   const refresh=useRef(()=>{})
   const abort=useRef<AbortController|null>(null)
   const resolveSeats=useMemo(()=>seatResolver(seats),[seats])
@@ -63,6 +65,8 @@ export function useSpace(id:string,notify:Notifier){
   useEffect(()=>{
     let disposed=false, last=0, socket:WebSocket|undefined,waiting=0, opened=false
     let active=false,seq=0,accepted=0,outgoing=0,fastUntil=0,reopenAt=0,failures=0,getting=0
+    removed.current=new Set()
+    let fileCursor:number|undefined
     let list:Room[]=[],version:string|undefined,displayTime=0
     let alarm:ReturnType<typeof setTimeout>
     const controller=new AbortController()
@@ -93,7 +97,17 @@ export function useSpace(id:string,notify:Notifier){
       setMcpConfigured(v.mcpConfigured===true)
       active=list.some(r=>r.until_at>v.now)
       last=newest
-      setFeed(old=>applySnapshot(old,v))
+      if(v.deletedFiles?.length){
+        const ids=new Set(v.deletedFiles)
+        for(const id of ids)removed.current.add(id)
+        setFeed(old=>{
+          const items=markDeleted(old.items,ids)
+          return items===old.items?old:{...old,items}
+        })
+      }
+      fileCursor=nextFileCursor(fileCursor,v)
+      const messages=markDeleted(v.messages,removed.current)
+      setFeed(old=>applySnapshot(old,{...v,messages}))
     }
     const connect=()=>{
       if(disposed||socket||document.hidden||!opened||Date.now()<reopenAt)return
@@ -121,7 +135,7 @@ export function useSpace(id:string,notify:Notifier){
       getting++
       try{
         const v=await api<Snapshot>('state?room='+encodeURIComponent(id)+(opened?'&after='+last:'')+
-          (version?'&roomsVersion='+encodeURIComponent(version):''),undefined,controller.signal)
+          (fileCursor===undefined?'':'&fileCursor='+fileCursor)+(version?'&roomsVersion='+encodeURIComponent(version):''),undefined,controller.signal)
         receive(v,n)
         connect()
       }catch{
@@ -135,7 +149,7 @@ export function useSpace(id:string,notify:Notifier){
       if(waiting){socket.close();void get();return}
       waiting=Date.now()
       outgoing=++seq
-      try{socket.send(JSON.stringify({room:id,after:last,roomsVersion:version}))}catch{socket.close();void get()}
+      try{socket.send(JSON.stringify({room:id,after:last,roomsVersion:version,fileCursor}))}catch{socket.close();void get()}
     }
     function cycle(){
       if(disposed)return
@@ -176,7 +190,10 @@ export function useSpace(id:string,notify:Notifier){
     setPaging(true)
     try{
       const page=await historyPage(id,log[0].id,signal)
-      if(!signal.aborted)setFeed(prev=>prependHistory(prev,id,log[0].id,page))
+      if(!signal.aborted){
+        const items=markDeleted(page,removed.current)
+        setFeed(prev=>prependHistory(prev,id,log[0].id,items))
+      }
     }catch(e){if(!signal.aborted)notify((e as Error).message,true)}
     finally{if(!signal.aborted)setPaging(false)}
   }

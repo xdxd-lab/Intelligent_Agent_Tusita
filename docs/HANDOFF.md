@@ -2,13 +2,15 @@
 
 ## 管理者登入與席位
 
-預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001、0002、0003、0004 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位在「連線設定」啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
+預設仍用原模式。啟用前請依 [API 契約](API.md) 追加 0001、0002、0003、0004、0005 遷移並設定一次性設定碼及登入開關。登入入口在 /admin，席位在「連線設定」啟用。網頁表單必須保留同源 Origin，授權碼回呼使用 no-referrer。測試只用暫存 D1 和攔截的回呼，禁止使用真實帳號。
 
 執行 verify 後，另以 `node --test tests/oauth-browser.mjs` 驗證 Chromium 設定、登入、授權、兌換與登出。環境須提供 playwright-core 和 Chromium，可用 PLAYWRIGHT_MODULE、CHROMIUM_PATH 指定本機安裝位置。若要保留截圖，設定 TUSITA_SCREENSHOTS 指向儲存庫外的目錄。
 
 ### 訊息附件
 
 worker/attachments.ts 把檔案分為 384 KiB 原始區塊，每塊以 512 KiB 以內的 base64 文字儲存。容量以原始檔大小計算，實際 D1 另有編碼及索引開銷。每次發布用同一筆 D1 batch 取得 claim、寫入訊息並依序綁定附件，對話與事件同批推進。未發布額度按席位合計，讀取權限按授權系列隔離。瀏覽器驗收與截圖沿用 tests/oauth-browser.mjs。
+
+升級已有附件的資料庫只需追加 0005。刪除已發布附件時，D1 同批標記刪除順序、清除檔名與類型並刪除內容區塊。容量統計排除已刪檔，保留附件編號與位置供重送比對。HTTP 和 WebSocket 每輪用 fileCursor 取得刪除紀錄，分頁會同步已載入的歷史訊息並關閉已刪圖片的預覽。測試涵蓋舊資料升級、管理者權限、MCP 重送與雙分頁更新。
 
 本機 `wrangler dev` 帶 assets 時，`/cdn-cgi/handler/scheduled` 會回 500 且不進入程式，移除 assets 設定才會觸發。PM 已確認產物本身的 scheduled 正常。
 

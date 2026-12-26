@@ -9,7 +9,7 @@ import {withLocalWorker} from './local-worker.mjs'
 const callback='https://client.invalid/callback'
 const setupCode=randomUUID(), password=randomUUID()+randomUUID(), state=randomUUID(), verifier=randomUUID()+randomUUID()
 const challenge=createHash('sha256').update(verifier).digest('base64url')
-const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql'],
+const options={config:'dist/server/wrangler.json',database:'DB',files:['drizzle/0000_rooms.sql','drizzle/0001_seats.sql','drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','drizzle/0005_attachment_deletion.sql'],
  vars:['TUSITA_ADMIN_LOGIN:1','TUSITA_SETUP_CODE:'+setupCode,'TUSITA_CALLBACKS:'+callback],
  ready:async base=>(await fetch(base+'/api/ping',{redirect:'error',signal:AbortSignal.timeout(2000)})).ok}
 
@@ -326,6 +326,45 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    const files=exported.messages.find(m=>m.body==='讀書會資料').attachments
    assert.deepEqual(files.map(f=>f.name),['筆記.md','封面.webp'])
    for(const file of files)assert.deepEqual(Object.keys(file).sort(),['id','mime','name','size'])
+   const observer=await context.newPage()
+   await observer.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort())
+   await observer.goto(base+'/')
+   await observer.getByRole('button',{name:'放大 封面.webp'}).click()
+   await observer.getByRole('dialog',{name:'圖片預覽'}).waitFor()
+   await page.bringToFront()
+   await page.setViewportSize({width:360,height:780})
+   const row=page.locator('article').filter({hasText:'讀書會資料'})
+   await row.locator('.touch-options').click()
+   const info=page.getByRole('dialog',{name:'訊息詳情'})
+   const discard=info.getByRole('button',{name:'刪除附件 封面.webp'})
+   await discard.click()
+   await info.getByRole('button',{name:'取消',exact:true}).click()
+   await discard.press('Enter')
+   const confirm=info.getByRole('button',{name:'確認刪除'})
+   await confirm.scrollIntoViewIfNeeded()
+   await capture('delete-confirm')
+   await page.setViewportSize({width:780,height:360})
+   await confirm.evaluate(el=>el.closest('.file-delete').scrollIntoView({block:'center'}))
+   await confirm.click({trial:true})
+   await screenshot('delete-confirm-landscape',780,360)
+   await page.setViewportSize({width:360,height:780})
+   await confirm.click()
+   await info.getByText('附件已刪除').waitFor()
+   await page.keyboard.press('Escape')
+   await row.getByText('附件已刪除').waitFor()
+   await row.getByRole('link',{name:/下載 筆記/}).waitFor()
+   for(const [width,height] of views)for(const colorScheme of ['light','dark']){
+    await page.setViewportSize({width,height})
+    await page.emulateMedia({colorScheme})
+    await row.locator('.file-deleted').evaluate(el=>el.scrollIntoView({block:'center'}))
+    await screenshot('deleted-'+width+'x'+height+'-'+colorScheme,width,height)
+   }
+   await observer.bringToFront()
+   await observer.getByText('附件已刪除').waitFor({timeout:8000})
+   assert.equal(await observer.getByRole('dialog',{name:'圖片預覽'}).count(),0)
+   assert.equal(await observer.getByRole('link',{name:/下載 封面/}).count(),0)
+   await observer.close()
+   await page.setViewportSize({width:360,height:780})
 
 
    await page.goto(base+'/admin')

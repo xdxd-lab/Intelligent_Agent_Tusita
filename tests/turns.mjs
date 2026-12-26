@@ -7,7 +7,7 @@ import {startTurn,answerTurn,stopTurn,currentTurn,inbox} from '../worker/turns.t
 
 async function fixture(t){
  const {db,sql}=roomDB(t)
- for(const name of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments'])sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
+ for(const name of ['0001_seats','0002_dialogue','0003_turn_events','0004_attachments','0005_attachment_deletion'])sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'))
  await init(db)
  sql.exec('UPDATE seats SET enabled=1')
  const room='lobby'
