@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { Scene } from './Art'
 import { Avatar, IconButton, Segments } from './Elements'
-import { relayTime, asSeconds, bots, pingPoints, sampleStats, isOnline, lastRelay, relayStats, speaker, type Modal, type Msg, type Room } from './model'
+import { canWake, relayTime, asSeconds, bots, pingPoints, sampleStats, isOnline, lastRelay, relayStats, speaker, type Modal, type Msg, type Room } from './model'
 import type { Ping, Space } from './useSpace'
 
 export type Tuning={count:number;delay:number}
@@ -94,7 +94,7 @@ export function Panel({space,ping,tuning,setTuning,open,onTest,working,dismiss,d
           <b>{ping.ms&&online?ping.ms+' ms':ping.measuring?'量測中':'—'}<ChevronRight size={14}/></b>
         </button>
         <button className="metric" onClick={()=>open('mcp')}>
-          <Plug size={17}/>{space.seats.length?'AI 訂閱':'Dot 訂閱'}<b>{space.seats.length?space.seats.filter(s=>s.subscribed).length+' / 4 席':!space.loaded?'—':selected?.subs?selected.subs+' 個':'未訂閱'}<ChevronRight size={14}/></b>
+          <Plug size={17}/>{space.seats.length?'自動喚醒':'Dot 訂閱'}<b>{space.seats.length?space.seats.filter(canWake).length+' / 4 席':!space.loaded?'—':selected?.subs?selected.subs+' 個':'未訂閱'}<ChevronRight size={14}/></b>
         </button>
       </section>
     </div>

@@ -3,9 +3,9 @@ import {replyJson} from './admin.ts'
 
 export const seatIds=['dot1','dot2','dot3','dot4'] as const
 const avatars=['mint','violet','amber','pink']
-export type Seat={id:string;name:string;avatar:string;enabled:boolean;authorized?:boolean;subscribed?:boolean}
+export type Seat={id:string;name:string;avatar:string;enabled:boolean;authorized?:boolean;subscribed?:boolean;watching?:boolean}
 
-// A refresh rotates bearer tokens but preserves the subscription's grant family.
+// A refresh rotates bearer tokens but preserves the grant family for both subscriptions and watches.
 export const activeSubscription=`EXISTS(SELECT 1 FROM oauth_tokens t JOIN seats a ON a.id=t.seat
   WHERE t.family=s.family AND t.seat=s.seat AND t.generation=a.generation AND a.enabled=1
     AND t.revoked=0 AND t.claim IS NULL AND t.expires>?)`
@@ -17,8 +17,10 @@ export async function seats(db:D1Database,withStatus=false):Promise<Seat[]>{
         AND t.revoked=0 AND t.claim IS NULL AND t.expires>?
     ) authorized,EXISTS(
       SELECT 1 FROM turn_subscriptions s WHERE s.seat=seats.id AND s.expires>? AND ${activeSubscription}
-    ) subscribed FROM seats ORDER BY id`).bind(now,now,now).all<Seat>()
-    return rows.results.map(row=>({...row,enabled:!!row.enabled,authorized:!!row.authorized,subscribed:!!row.subscribed}))
+    ) subscribed,EXISTS(
+      SELECT 1 FROM inbox_watches s WHERE s.seat=seats.id AND s.expires>? AND ${activeSubscription}
+    ) watching FROM seats ORDER BY id`).bind(now,now,now,now,now).all<Seat>()
+    return rows.results.map(row=>({...row,enabled:!!row.enabled,authorized:!!row.authorized,subscribed:!!row.subscribed,watching:!!row.watching}))
   }
   const list=await db.prepare('SELECT id,name,avatar,enabled FROM seats ORDER BY id').all<Seat>()
   return list.results.map(row=>({...row,enabled:!!row.enabled}))

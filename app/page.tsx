@@ -12,7 +12,7 @@ import { Thread, MessageInfo } from './Thread'
 import { Panel, Result, TestHint, Network, type Tuning } from './Panel'
 import { Sidebar, Shortcuts, Members, Preferences, ExportRoom, NewRoom, Switcher, Connect } from './Navigation'
 import { useSpace, usePing } from './useSpace'
-import { api, bots, botUsage, defaults, isOnline, loadStatus, saveStatus, statusRows, stored, persist, type Modal, type Msg, type Prefs } from './model'
+import { wakeStatus, api, bots, botUsage, defaults, isOnline, loadStatus, saveStatus, statusRows, stored, persist, type Modal, type Msg, type Prefs } from './model'
 
 const titles={
   status:['狀態列設定',Settings2],
@@ -202,7 +202,7 @@ export default function Page(){
     message:selectedMsg&&<MessageInfo message={space.log.find(m=>m.id===selectedMsg.id)??selectedMsg} refresh={()=>space.refresh.current()} notify={notify} quote={quote}/>
   }
   const participants=space.seats.filter(s=>s.enabled)
-  const roster=participants.map(s=>s.name+(s.subscribed?' 已訂閱':' 未訂閱')).join(' · ')
+  const roster=participants.map(s=>s.name+' '+wakeStatus(s)).join(' · ')
   const panelClosed=hidden||narrow
   const label=selected?.label||(transport==='離線'?'聊天室讀取失敗':'正在讀取聊天室')
   return <div className={'app'+(slim?' slim-nav':'')+(hidden?' hide-panel':'')}>

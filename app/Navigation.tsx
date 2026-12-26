@@ -8,7 +8,7 @@ import { Moon, Sun, Monitor, Check, Plus, Search, X, Plug, Copy, ChevronRight, L
 import { Orbit } from './Art'
 import { Avatar, SeatAvatar, seats, RoomIcon, IconButton, Segments } from './Elements'
 import { BotUsage, usageLabel } from './StatusLine'
-import { bots,api,historyPage,copyText,toTranscript,defaults,isOnline,names,roomError,type Room,type Prefs,type Modal,type Notifier } from './model'
+import { wakeStatus,bots,api,historyPage,copyText,toTranscript,defaults,isOnline,names,roomError,type Room,type Prefs,type Modal,type Notifier } from './model'
 import type { Space } from './useSpace'
 
 type SideProps = {
@@ -260,7 +260,7 @@ export function Members({space,select,open}:{space:Space;select:(id:string)=>voi
       {space.seats.filter(s=>s.enabled).map(s=><button key={s.id} onClick={()=>open('mcp')}>
         <Avatar id={s.id} avatar={s.avatar}/>
         <span><span className="bot-name"><b>{s.name}</b><BotUsage id={s.id}/></span>
-          <small>{s.subscribed?'已訂閱':'未訂閱'} · 連線設定</small></span><ChevronRight size={18}/>
+          <small>{wakeStatus(s)} · 連線設定</small></span><ChevronRight size={18}/>
       </button>)}
       {!space.seats.some(s=>s.enabled)&&<button onClick={()=>open('mcp')}><Avatar id="dot"/><span><span className="bot-name"><b>{space.seats.length?'AI 席位':'Dot'}</b><BotUsage id="dot"/></span><small>{space.seats.length?'前往連線設定':space.loaded&&!space.mcpConfigured?'尚未開放':space.selected?.subs?'查看目前的訂閱':'查看外掛與訂閱方式'}</small></span><ChevronRight size={18}/></button>}
     </div>
