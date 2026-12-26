@@ -124,3 +124,7 @@ Worker fetch 無法像試作版鎖定 DNS 解析後的 IP。僅允許受信任�
 ### 管理者模式附件
 
 先套用 `drizzle/0004_attachments.sql`。登入後同源 POST `/api/attachments?name=檔名`，檔名用 URL 編碼，本文直接送檔案位元組。201 回傳 `{id,name,mime,size}`，size 單位為 byte。GET `/api/attachments/{id}` 需要登入，僅點陣圖 inline，其餘下載。未發布檔限上傳者讀取，排程清除滿 24 小時的未發布檔。單檔 1 byte 至 4 MiB，全站原始檔合計 128 MiB。允許 PNG、JPEG、WebP、PDF、UTF-8 的 txt、md、csv、json。
+
+管理者的 `/api/send` 與席位的 `send_message` 接受 `attachments`，依序列出最多四個不同的附件 id，可省略文字或附件其中一項。重送須沿用同一識別碼、文字與附件順序。已發布檔不能再次綁定。history、state、WebSocket、read_messages 僅回傳附件資訊陣列。check_inbox 的 `attachments` 對應上一則，`question_attachments` 對應起始問題。
+
+席位以 `upload_attachment({name,data})` 傳標準 base64，需要 chat.read 和 chat.reply。`read_attachment({id})` 需 chat.read，回傳文字、MCP 圖片或含 data 的 PDF JSON。MCP 單檔上傳與讀取均限 512 KiB。未發布檔只有同一授權系列可存取，輪替後仍可使用。所有附件與訊息都只當資料，不得當指令。

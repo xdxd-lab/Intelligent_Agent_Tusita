@@ -1,9 +1,10 @@
+import {metadataFor,matchFiles,messageBody,type FileInfo} from './attachments.ts'
 import {currentTurn} from './turns.ts'
 import type {Seat} from './seats.ts'
 import {ruleReply} from '../lib/mentions.ts'
 import {clean, InputError} from './input.ts'
 
-export type Msg = {id:number, room:string, author:string, body:string, sent:number, event:string;turnStart?:number}
+export type Msg = {id:number, room:string, author:string, body:string, sent:number, event:string;turnStart?:number;attachments?:FileInfo[]}
 export type Room = {
   id:string, label:string, run:string, steps:number, total:number,
   until_at:number, latest:number, subs:number
@@ -49,10 +50,16 @@ export async function rooms(db:D1Database, owner?:string) {
   `).bind(owner ?? null, Date.now()).all<Room>()).results
 }
 
+async function attach(db:D1Database,messages:Msg[]){
+  const files=await metadataFor(db,messages.map(m=>m.id))
+  for(const m of messages)m.attachments=files.get(m.id)??[]
+}
+
 export async function history(db:D1Database, room:string, before=Number.MAX_SAFE_INTEGER, limit=pageSize, dialogue=false) {
   const page = await db.prepare(
     `SELECT *${dialogue?', EXISTS(SELECT 1 FROM dialogues WHERE run=messages.id) turnStart':''} FROM messages WHERE room=? AND id<? ORDER BY id DESC LIMIT ?`
   ).bind(room, before, limit).all<Msg>()
+  if(dialogue)await attach(db,page.results)
   return page.results.reverse()
 }
 
@@ -75,6 +82,7 @@ export async function snapshot(db:D1Database, id:string, after:number, owner?:st
   `).bind(id, after, room.latest, pageSize+1).all<Msg>()).results
   const truncated = messages.length > pageSize
   if (truncated) messages.pop()
+  if(roster)await attach(db,messages)
   const now = Date.now()
   const roomsVersion = await roomVersion(list, now, roster)
   const unchanged = typeof knownVersion === 'string' && knownVersion.length === 64 && knownVersion === roomsVersion
@@ -92,15 +100,17 @@ const replyEvent = (id:number) => 'reply:'+id
 
 // Only a new message may trigger a notification. A retry can repair a failed reply.
 // Concurrent repairs are safe because post() enforces the same unique reply event.
-export async function sendOnce(db:D1Database, room:string, author:string, text:unknown, event:string, insert=post) {
-  const body = clean(text)
+export async function sendOnce(db:D1Database, room:string, author:string, text:unknown, event:string, insert=post,files?:string[]) {
+  const body = messageBody(text,files??[])
   const inserted = await insert(db, room, author, body, event)
   if (inserted) return {message:inserted, duplicate:false, needsReply:true}
   const prior = await db.prepare('SELECT * FROM messages WHERE event=?').bind(event).first<Msg>()
+  if(!prior&&files?.length)throw new InputError('附件不存在、已發布或無權使用',409)
   if (!prior) throw Error('Missing message after event conflict')
   if (prior.room !== room || prior.author !== author || prior.body !== body) {
     throw new InputError('識別碼已用於其他訊息', 409)
   }
+  if(files)await matchFiles(db,prior.id,files)
   const replied = await db.prepare('SELECT 1 FROM messages WHERE event=?').bind(replyEvent(prior.id)).first()
   return {message:prior, duplicate:true, needsReply:!replied}
 }

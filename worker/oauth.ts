@@ -1,3 +1,4 @@
+import {publish} from './attachments.ts'
 import {idleRoom,expireTurns} from './turns.ts'
 import {admin,denied,digest,randomToken,replyJson,reserve,same,sessionKey} from './admin.ts'
 import {InputError,readBody,readObject} from './input.ts'
@@ -269,20 +270,18 @@ export async function bearer(request:Request,env:Cloudflare.Env){
       args:[hash,resource,Date.now(),id]
     }),
     // Check revocation, generation and write scope in the very statement that writes the message.
-    async insert(db:D1Database,room:string,author:string,body:string,event:string){
+    async insert(db:D1Database,room:string,author:string,body:string,event:string,ids:string[]=[]){
       await expireTurns(db)
-      const now=Date.now()
-      const saved=await db.prepare(`
-        INSERT INTO messages(room,author,body,sent,event)
-        SELECT ?,s.id,?,?,? ${activeGrant}
-          AND s.id=? AND instr(' '||t.scope||' ',' chat.reply ')>0
-          AND ${idleRoom}
-        ON CONFLICT(event) DO NOTHING RETURNING *
-      `).bind(room,body,now,event,hash,resource,now,author,room).first<import('./core.ts').Msg>()
+      const saved=await publish(db,room,author,body,event,ids,{owner:grant.family,guard:{
+        sql:`EXISTS(SELECT 1 ${activeGrant} AND s.id=? AND instr(' '||t.scope||' ',' chat.reply ')>0) AND ${idleRoom}`,
+        args:[hash,resource,Date.now(),author,room]
+      }})
       if(!saved&&!await read())throw new InputError('授權已失效',401)
       if(!saved){
         const prior=await db.prepare('SELECT 1 FROM messages WHERE event=? AND NOT EXISTS(SELECT 1 FROM turn_receipts WHERE event=?)')
           .bind(event,event).first()
+        if(!prior&&ids.length&&await db.prepare('SELECT 1 WHERE '+idleRoom).bind(room).first())
+          throw new InputError('附件不存在、已發布或無權使用',409)
         if(!prior)throw new InputError('對話進行中請使用工作編號和所回覆的訊息編號，不要改用一般發言重送',409)
       }
       return saved

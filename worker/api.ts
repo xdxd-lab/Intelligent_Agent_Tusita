@@ -1,4 +1,4 @@
-import {attachmentApi} from './attachments.ts'
+import {adminAccess,attachmentApi,fileIds,messageBody,publish} from './attachments.ts'
 import {drain} from './events.ts'
 import {namedSeats} from '../lib/mentions.ts'
 import {startTurn,stopTurn,busy,idleRoom,expireTurns} from './turns.ts'
@@ -70,7 +70,7 @@ async function createRoom(db:D1Database, label:string) {
 
 type Background = Pick<ExecutionContext, 'waitUntil'>
 
-async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string, enabled?:Cloudflare.Env) {
+async function write(db:D1Database, ctx:Background, path:string, data:Record<string,unknown>, id:string, owner?:string, enabled?:Cloudflare.Env,session?:string) {
   await init(db)
   if (path === '/api/rooms') return createRoom(db, clean(data.label, 24))
   if (!await db.prepare('SELECT 1 FROM rooms WHERE id=?').bind(id).first()) {
@@ -78,19 +78,24 @@ async function write(db:D1Database, ctx:Background, path:string, data:Record<str
   }
   if(enabled&&path==='/api/dialogue/stop')return json(await stopTurn(db,id,cursor(data.run,1)))
   if (path === '/api/send') {
+    const ids=enabled?fileIds(data.attachments):undefined
     if(enabled){
       const event='user:'+clean(data.key,80)
       const prior=await db.prepare('SELECT total FROM turn_receipts WHERE event=?').bind(event).first<{total:number}>()
-      const text=clean(data.text)
+      const text=messageBody(data.text,ids??[])
       const limit=data.dialogueLimit
       if(limit!==undefined&&![3,6,10,20].some(n=>n===limit))throw new InputError('請選擇有效的對話則數')
       if(prior||limit!==undefined||namedSeats(text,await seats(db)).some(s=>s.enabled)){
-        const {message,duplicate}=await startTurn(db,id,text,event,typeof limit==='number'?limit:1)
+        const {message,duplicate}=await startTurn(db,id,text,event,typeof limit==='number'?limit:1,ids,session)
         if(!duplicate)ctx.waitUntil(drain(enabled,message.id))
         return json({id:message.id,duplicate})
       }
     }
-    const {message, duplicate, needsReply} = await sendOnce(db, id, 'you', data.text, 'user:'+clean(data.key, 80))
+    const insert=ids?.length&&session
+      ? (db:D1Database,room:string,author:string,body:string,event:string)=>publish(db,room,author,body,event,ids,
+        adminAccess(session))
+      : undefined
+    const {message, duplicate, needsReply} = await sendOnce(db,id,'you',data.text,'user:'+clean(data.key,80),insert,ids)
     if (!duplicate) ctx.waitUntil(notify(db, message, owner))
     if (needsReply) ctx.waitUntil(reply(db, message))
     return json({id:message.id, duplicate})
@@ -161,10 +166,10 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
     if (managing) return await manageSeats(request,db)
     if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {
-      const data = await readObject(request)
+      const data = await readObject(request,enabled&&path==='/mcp'?724000:24000)
       if (path === '/mcp') return await rpc(db, request, data, owner, enabled ? env : undefined,ctx)
       const id = roomId(data.room === undefined ? params.get('room') ?? 'lobby' : data.room)
-      return await write(db, ctx, path, data, id, owner, enabled?env:undefined)
+      return await write(db, ctx, path, data, id, owner, enabled?env:undefined,session)
     }
     const id = roomId(params.get('room') ?? 'lobby')
     if (path === '/api/state') {

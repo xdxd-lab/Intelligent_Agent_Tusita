@@ -1,5 +1,5 @@
 import {Buffer} from 'node:buffer'
-import {InputError,readBytes} from './input.ts'
+import {clean,InputError,readBytes} from './input.ts'
 
 const maxFile=4*1024*1024
 export const mcpLimit=512*1024
@@ -56,18 +56,82 @@ export async function readFile(db:D1Database,{owner,guard}:Access,id:string,limi
   return {file,bytes}
 }
 
+export const adminAccess=(session:string)=>({owner:'you',guard:{
+  sql:'EXISTS(SELECT 1 FROM admin_sessions WHERE hash=? AND expires>?)',args:[session,Date.now()]
+}})
+
 export async function attachmentApi(db:D1Database,request:Request,session:string,id?:string){
-  const access=()=>({owner:'you',guard:{sql:'EXISTS(SELECT 1 FROM admin_sessions WHERE hash=? AND expires>?)',args:[session,Date.now()]}})
   if(!id){
     const bytes=await readBytes(request,maxFile)
-    const file=await saveFile(db,access(),new URL(request.url).searchParams.get('name'),bytes)
+    const file=await saveFile(db,adminAccess(session),new URL(request.url).searchParams.get('name'),bytes)
     return Response.json(file,{status:201,headers:{'Cache-Control':'no-store'}})
   }
-  const {file,bytes}=await readFile(db,access(),id)
+  const {file,bytes}=await readFile(db,adminAccess(session),id)
   const disposition=file.mime.startsWith('image/')?'inline':'attachment'
   const encoded=encodeURIComponent(file.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16))
   return new Response(new Uint8Array(bytes),{headers:{
     'Content-Type':file.mime,'Content-Disposition':disposition+"; filename*=UTF-8''"+encoded,
     'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store','Cross-Origin-Resource-Policy':'same-origin'
   }})
+}
+
+export function messageBody(text:unknown,ids:string[]){
+  if(ids.length&&(text===undefined||typeof text==='string'&&text.length<=2000&&!text.trim()))return ''
+  return clean(text)
+}
+
+export function fileIds(value:unknown):string[]{
+  if(value===undefined)return []
+  if(!Array.isArray(value)||value.length>4||new Set(value).size!==value.length||
+    value.some(id=>typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)))throw new InputError('每則最多四個附件，編號須有效且不可重複')
+  return value
+}
+
+export async function metadataFor(db:D1Database,ids:number[]){
+  const files=new Map<number,FileInfo[]>()
+  if(!ids.length)return files
+  const rows=await db.prepare(`SELECT message,id,name,mime,size FROM attachments WHERE message IN
+    (SELECT value FROM json_each(?)) ORDER BY message,position`).bind(JSON.stringify(ids)).all<FileInfo&{message:number}>()
+  for(const {message,...file} of rows.results){
+    const list=files.get(message)??[]
+    list.push(file)
+    files.set(message,list)
+  }
+  return files
+}
+
+export async function matchFiles(db:D1Database,message:number,ids:string[]){
+  const actual=(await metadataFor(db,[message])).get(message)??[]
+  if(actual.length!==ids.length||actual.some((f,i)=>f.id!==ids[i]))throw new InputError('識別碼已用於其他附件清單',409)
+}
+
+// A claim can only be acquired if every requested file is still unbound. The
+// claim, ordered bindings and message share a single D1 batch.
+export const claimed='EXISTS(SELECT 1 FROM turn_receipts WHERE event=? AND claim=?)'
+export function binding(db:D1Database,event:string,claim:string,owner:string,ids:string[]){
+  if(!ids.length)return {sql:'1',args:[],updates:[]}
+  const list=JSON.stringify(ids)
+  return {
+    sql:`(SELECT count(*) FROM attachments WHERE owner=? AND message IS NULL AND id IN (SELECT value FROM json_each(?)))=?`,
+    args:[owner,list,ids.length],
+    updates:[db.prepare(`UPDATE attachments SET message=(SELECT id FROM messages WHERE event=?),
+      position=(SELECT key FROM json_each(?) WHERE value=attachments.id)
+      WHERE id IN (SELECT value FROM json_each(?)) AND ${claimed}`).bind(event,list,list,event,claim)]
+  }
+}
+
+export async function publish(db:D1Database,room:string,author:string,body:string,event:string,ids:string[],access:Access){
+  const claim=crypto.randomUUID(),files=binding(db,event,claim,access.owner,ids)
+  const [saved]=await db.batch([
+    db.prepare(`INSERT INTO turn_receipts(event,claim) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM messages WHERE event=?)
+      AND (${access.guard.sql}) AND ${files.sql} ON CONFLICT DO NOTHING`)
+      .bind(event,claim,event,...access.guard.args,...files.args),
+    db.prepare(`INSERT INTO messages(room,author,body,sent,event) SELECT ?,?,?,?,? WHERE ${claimed}`)
+      .bind(room,author,body,Date.now(),event,event,claim),
+    ...files.updates,
+    // Only dialogue receipts need to retain run/last/total. A plain message's event is its receipt.
+    db.prepare('DELETE FROM turn_receipts WHERE event=? AND claim=?').bind(event,claim)
+  ])
+  if(saved.meta.changes)return db.prepare('SELECT * FROM messages WHERE event=?').bind(event).first<import('./core.ts').Msg>()
+  return null
 }
