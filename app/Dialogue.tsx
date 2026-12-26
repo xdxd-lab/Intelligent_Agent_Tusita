@@ -5,8 +5,8 @@ import {api,copyText,type Notifier,type Seat} from './model'
 import type {Space} from './useSpace'
 
 type Props={space:Space;notify:Notifier}
-export function TurnBar({space,notify,first,limit,update,connect,busy}:Props&{
-  first?:Seat;limit:number;update:(limit:number)=>void;connect:()=>void;busy:boolean
+export function TurnBar({space,notify,first,multiple,limit,update,connect,busy}:Props&{
+  first?:Seat;multiple:boolean;limit:number;update:(limit:number)=>void;connect:()=>void;busy:boolean
 }){
   const turn=space.dialogue
   const [stopping,setStopping]=useState(false)
@@ -21,18 +21,20 @@ export function TurnBar({space,notify,first,limit,update,connect,busy}:Props&{
     finally{setStopping(false);space.refresh.current()}
   }
   const seat=space.seats.find(s=>s.id===turn?.seat)
+  const suggest=multiple&&first?.subscribed&&!limit&&!turn?.seat
   return <div className="turn-bar">
     <div className="turn-status" role="status" aria-atomic="true">
       {turn?.seat?<div className="turn-live">
         <Avatar id={turn.seat} avatar={seat?.avatar} size={30}/>
         <span>輪到 <b>{seat?.name??turn.seat}</b> 回覆</span>
         <strong>第 {turn.steps+1} / {turn.total} 則</strong>
-      </div>:first?<span>由 <b>{first.name}</b> 先回{!first.subscribed?' · 未訂閱，不會自動叫醒':''}</span>:
+      </div>:suggest?<span>只會由 <b>{first.name}</b> 回覆一次</span>:first?<span>由 <b>{first.name}</b> 先回{!first.subscribed?' · 未訂閱，不會自動叫醒':''}</span>:
         limit?<span>請用 @ 點名要先回覆的 AI</span>:
         turn?.reason?<span>{turn.reason} · 共 {turn.steps} 則</span>:null}
     </div>
     {turn?.seat?<button ref={stopRef} disabled={stopping} className="turn-stop" onClick={stop}>
       <Square size={13} fill="currentColor"/>停止對話</button>:<>
+      {suggest?<button className="turn-connect" disabled={busy} onClick={()=>{update(3);document.getElementById('message-field')?.focus()}}>開啟自動對話</button>:
       <div className="turn-settings">
         <button role="switch" aria-checked={!!limit} disabled={busy} onClick={()=>update(limit?0:3)}>
           <i aria-hidden="true"/>自動對話
@@ -40,7 +42,7 @@ export function TurnBar({space,notify,first,limit,update,connect,busy}:Props&{
         {!!limit&&<select aria-label="自動對話上限" value={limit} disabled={busy} onChange={e=>update(Number(e.target.value))}>
           {[3,6,10,20].map(n=><option key={n} value={n}>{n} 則</option>)}
         </select>}
-      </div>
+      </div>}
       {first&&!first.subscribed&&<button className="turn-connect" onClick={connect}>連線設定</button>}
     </>}
   </div>

@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {Download,FileText,ImageIcon,Paperclip,RotateCw,X} from 'lucide-react'
+import {Download,Trash2,FileText,ImageIcon,Paperclip,RotateCw,X} from 'lucide-react'
 import type {FileInfo} from '../worker/attachments'
 import type {Notifier} from './model'
 import {Dialog,IconButton} from './Elements'
@@ -7,16 +7,41 @@ import {Dialog,IconButton} from './Elements'
 const url=(id:string)=>'/api/attachments/'+id
 const size=(n:number)=>n<1024?n+' B':n<1048576?Math.ceil(n/1024)+' KiB':(n/1048576).toFixed(1)+' MiB'
 
-export function Attachments({files}:{files:FileInfo[]}){
-  const [preview,setPreview]=useState<FileInfo>()
+type Management={message:number;refresh:()=>void}
+export function Attachments({files,manage}:{files:FileInfo[];manage?:Management}){
+  const [view,setPreview]=useState<FileInfo>()
+  const preview=files.find(f=>!f.deleted&&f.id===view?.id)
+  const [confirm,setConfirm]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  async function remove(file:FileInfo){
+    if(!manage||busy)return
+    setBusy(true)
+    setError('')
+    try{
+      const response=await fetch(url(file.id)+'?message='+manage.message,{method:'DELETE',redirect:'error'})
+      if(response.status!==204)throw Error()
+      manage.refresh()
+      setConfirm('')
+    }catch{setError('未確認附件是否刪除，請重新整理或再試一次。')}
+    finally{setBusy(false)}
+  }
   return <div className="file-list">
-    {files.map(f=><div key={f.id} className="file-card">
+    {files.map(f=>f.deleted?<div key={f.id} className="file-deleted" role="status">附件已刪除</div>:<div key={f.id} className="file-card">
       {f.mime.startsWith('image/')&&<button className="file-thumb" aria-label={'放大 '+f.name} onClick={()=>setPreview(f)}>
         <img src={url(f.id)} alt={f.name} loading="lazy"/>
       </button>}
       <a href={url(f.id)} download={f.name} aria-label={'下載 '+f.name+'，'+size(f.size)}>
         <FileText size={18}/><span>{f.name}<small>{size(f.size)}</small></span><Download size={17}/>
       </a>
+      {manage&&<div className="file-delete">
+        {confirm===f.id?<>
+          <p>刪除後無法復原，訊息會保留。</p>
+          {error&&<p role="alert">{error}</p>}
+          <button disabled={busy} onClick={()=>setConfirm('')}>取消</button>
+          <button disabled={busy} onClick={()=>void remove(f)}>{busy?'刪除中…':'確認刪除'}</button>
+        </>:<button disabled={busy} aria-label={'刪除附件 '+f.name} onClick={()=>{setConfirm(f.id);setError('')}}><Trash2 size={15}/>刪除附件</button>}
+      </div>}
     </div>)}
     {preview&&<div onKeyDown={e=>e.stopPropagation()}>
       <Dialog kind="file-view" title="圖片預覽" icon={ImageIcon} closing={false} close={()=>setPreview(undefined)}>

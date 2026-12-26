@@ -199,7 +199,7 @@ export default function Page(){
     help:<TestHint/>,
     network:<Network ping={ping} space={space}/>,
     result:<Result space={space}/>,
-    message:selectedMsg&&<MessageInfo message={selectedMsg} notify={notify} quote={quote}/>
+    message:selectedMsg&&<MessageInfo message={space.log.find(m=>m.id===selectedMsg.id)??selectedMsg} refresh={()=>space.refresh.current()} notify={notify} quote={quote}/>
   }
   const participants=space.seats.filter(s=>s.enabled)
   const roster=participants.map(s=>s.name+(s.subscribed?' 已訂閱':' 未訂閱')).join(' · ')

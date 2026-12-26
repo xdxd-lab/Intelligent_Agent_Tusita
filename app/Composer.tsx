@@ -58,7 +58,8 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
   const hasResult=!!space.selected?.steps&&!!latest&&isRun(latest)&&!space.running
   const matches=popup==='auto'?text.slice(0,cursor).match(mentionPattern):null
   const enabled=space.seats.filter(s=>s.enabled)
-  const firstId=namedSeats(text.trim(),space.seats).find(s=>s.enabled)?.id
+  const targets=new Set(namedSeats(text.trim(),space.seats).filter(s=>s.enabled).map(s=>s.id))
+  const firstId=targets.values().next().value
   const first=enabled.find(s=>s.id===firstId)
   const needsSeat=!!limit&&!first&&!space.dialogue?.seat
   const conflict=!!first&&(!!space.dialogue?.seat||space.running)&&!problem?.retry
@@ -247,7 +248,8 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
       </button>)}
       {dm&&<button disabled={busy} onClick={()=>insert('時間')}>台北時間</button>}
     </div>
-    {!!space.seats.length&&<TurnBar space={space} notify={notify} first={first} limit={limit} connect={connect}
+    {!!space.seats.length&&<TurnBar space={space} notify={notify} first={first} limit={limit}
+      multiple={targets.size>1&&!conflict&&!problem&&!tooLong} connect={connect}
       busy={busy||!!problem?.retry} update={value=>setLimits(all=>({...all,[id]:value}))}/>}
     {conflict&&<div id="turn-conflict" role="alert" className="write-error"><CircleAlert size={15}/>
       {space.running?'請先停止接力測試':'請先停止目前對話'}，再點名席位。</div>}

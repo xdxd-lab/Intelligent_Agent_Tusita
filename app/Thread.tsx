@@ -118,12 +118,12 @@ const Row=memo(function Row({m,seats,active,failed,online,refresh,keyText,highli
   </div>
 })
 
-export function MessageInfo({message:m,notify,quote}:{message:Msg;notify:Notifier;quote:(m:Msg)=>void}){
+export function MessageInfo({message:m,notify,quote,refresh}:{message:Msg;refresh:()=>void;notify:Notifier;quote:(m:Msg)=>void}){
   return <>
     <div className="message-meta"><Avatar id={m.author} avatar={m.seatAvatar} size={38}/><span><b>{speaker(m)}</b>
       <small>{date(m.sent)+' '+clock(m.sent)} · #{m.id}</small></span></div>
     {m.body&&<div className="prompt">{m.body}</div>}
-    {!!m.attachments?.length&&<Attachments files={m.attachments}/>}
+    {!!m.attachments?.length&&<Attachments files={m.attachments} manage={{message:m.id,refresh}}/>}
     <div className="message-options">
       <button className="secondary" onClick={()=>quote(m)}><Quote size={17}/>引用</button>
       <button className="primary" onClick={()=>void copyText(m.body,notify)}><Copy size={17}/>複製文字</button>
