@@ -137,7 +137,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   const managing = enabled && path === '/api/seats'
   const upload=enabled&&path==='/api/attachments'
   const download=enabled&&path.match(/^\/api\/attachments\/([a-f0-9-]{36})$/)
-  const method = upload?'POST':download?'GET':enabled&&path==='/api/dialogue/stop'?'POST':managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
+  const method = upload?'POST':download?(request.method==='DELETE'?'DELETE':'GET'):enabled&&path==='/api/dialogue/stop'?'POST':managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
   if (!method) return json({error:'找不到服務'}, 404)
   if (request.method !== method) return json({error:'請求方法錯誤'}, 405, {Allow:method})
   const source = request.headers.get('origin')
@@ -147,7 +147,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   let session:string|undefined
   // Host checks keep a fresh checkout local. They do not authenticate a public caller.
   // A hosted install also needs a trusted reverse proxy that overwrites the identity header.
-  if (enabled && path !== '/mcp' && (method === 'POST' || path === '/api/live') && source !== origin) return denied(403)
+  if (enabled && path !== '/mcp' && (method === 'POST' || method==='DELETE' || path === '/api/live') && source !== origin) return denied(403)
   if (!enabled && path !== '/mcp' && path !== '/api/ping') {
     if (owner) {
       if (request.headers.get('oai-authenticated-user-id') !== owner) return json({error:'需要網站擁有者身分'}, 403)

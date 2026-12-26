@@ -262,7 +262,7 @@ export async function bearer(request:Request,env:Cloudflare.Env){
   if(!grant||!allowed(env,grant.redirect))return
   const {id,name,avatar,scope}=grant
   return {
-    family:grant.family,profile:{id,name,avatar,enabled:true},write:scope.split(' ').includes('chat.reply'),
+    fileOwner:id+':'+grant.family,family:grant.family,profile:{id,name,avatar,enabled:true},write:scope.split(' ').includes('chat.reply'),
     valid:async()=>!!await read(),
     readGuard:()=>({sql:`EXISTS(SELECT 1 ${activeGrant} AND s.id=?)`,args:[hash,resource,Date.now(),id]}),
     writeGuard:()=>({
@@ -272,7 +272,7 @@ export async function bearer(request:Request,env:Cloudflare.Env){
     // Check revocation, generation and write scope in the very statement that writes the message.
     async insert(db:D1Database,room:string,author:string,body:string,event:string,ids:string[]=[]){
       await expireTurns(db)
-      const saved=await publish(db,room,author,body,event,ids,{owner:grant.family,guard:{
+      const saved=await publish(db,room,author,body,event,ids,{owner:id+':'+grant.family,guard:{
         sql:`EXISTS(SELECT 1 ${activeGrant} AND s.id=? AND instr(' '||t.scope||' ',' chat.reply ')>0) AND ${idleRoom}`,
         args:[hash,resource,Date.now(),author,room]
       }})

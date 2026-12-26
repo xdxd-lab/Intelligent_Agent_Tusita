@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
 import {createRequire} from 'node:module'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {withLocalWorker} from './local-worker.mjs'
@@ -22,6 +22,7 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
   try{
    const context=await browser.newContext({viewport:{width:360,height:780},locale:'zh-TW',reducedMotion:'reduce'})
    const page=await context.newPage()
+   let rejectUpload=false,rejectSend=false
    const blocked=[],callbacks=[],authorizeOrigins=[]
    // Intercept each browser request, including the second hop of the 303.
    const cdp=await context.newCDPSession(page)
@@ -29,6 +30,13 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    cdp.on('Fetch.requestPaused',async({requestId,request})=>{
     const url=new URL(request.url)
     if(url.origin===base){
+     if((rejectUpload&&url.pathname==='/api/attachments')||(rejectSend&&url.pathname==='/api/send')){
+      const error=rejectUpload?'全站附件容量不足，總上限為 128 MiB':'暫時無法使用'
+      const responseCode=rejectUpload?413:503
+      rejectUpload=rejectSend=false
+      return cdp.send('Fetch.fulfillRequest',{requestId,responseCode,responseHeaders:[{name:'Content-Type',value:'application/json'}],
+        body:Buffer.from(JSON.stringify({error})).toString('base64')})
+     }
      if(url.pathname==='/oauth/authorize'&&request.method==='POST'){
       authorizeOrigins.push(new Headers(request.headers).get('origin'))
      }
@@ -230,6 +238,62 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    const codes=await relay.locator('code').allTextContents()
    assert.match(codes[0],/^\d+$/)
    assert.deepEqual(codes,[codes[0],codes[0]])
+   await input.fill('讀書會資料')
+   const picker=page.locator('.compose input[type=file]')
+   rejectUpload=true
+   await picker.setInputFiles({name:'筆記.md',mimeType:'text/plain',buffer:Buffer.from('本機附件測試')})
+   await page.locator('.file-chip.failed').getByText(/全站附件容量不足/).waitFor()
+   assert.equal(await input.inputValue(),'讀書會資料')
+   assert.ok(await send.isDisabled())
+   await screenshot('files-full-360x780',360,780)
+   await page.getByRole('button',{name:'重試上傳 筆記.md'}).click()
+   await page.locator('.file-chip').getByText(/已上傳/).waitFor()
+   await input.evaluate(async el=>{
+     const transfer=new DataTransfer()
+     const image=await (await fetch('/cast/mint-head-256.webp')).blob()
+     transfer.items.add(new File([image],'封面.webp',{type:'image/webp'}))
+     el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}))
+     const drop=new DataTransfer()
+     drop.items.add(new File(['test'],'移除.txt',{type:'text/plain'}))
+     el.dispatchEvent(new DragEvent('drop',{dataTransfer:drop,bubbles:true,cancelable:true}))
+   })
+   await page.locator('.file-chip').getByText(/已上傳/).nth(2).waitFor()
+   const removed=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes('/api/attachments/'))
+   await page.getByRole('button',{name:'移除 移除.txt'}).press('Enter')
+   assert.equal((await removed).status(),204)
+   assert.equal(await page.locator('.file-chip').count(),2)
+   await capture('files-draft')
+   assert.ok(await page.locator('.file-tray').evaluate(el=>el.scrollWidth<=el.clientWidth))
+   await input.focus()
+   await screenshot('files-landscape',780,360)
+   rejectSend=true
+   await send.click()
+   await page.locator('.write-error').getByText(/草稿已保留/).waitFor()
+   assert.equal(await input.inputValue(),'讀書會資料')
+   assert.equal(await page.locator('.file-chip').count(),2)
+   await page.locator('.write-error button').click()
+   await page.locator('.file-card').nth(1).waitFor()
+   assert.equal(await page.locator('.file-chip').count(),0)
+   await page.locator('.file-thumb img').evaluate(img=>img.decode())
+   await capture('files-message')
+   await page.getByRole('button',{name:'放大 封面.webp'}).press('Enter')
+   await page.getByRole('dialog',{name:'圖片預覽'}).waitFor()
+   await screenshot('files-preview-360x780',360,780)
+   await page.keyboard.press('Escape')
+   await page.getByRole('dialog',{name:'圖片預覽'}).waitFor({state:'hidden'})
+   await picker.setInputFiles({name:'附件限定.txt',mimeType:'text/plain',buffer:Buffer.from('沒有文字')})
+   await page.locator('.file-chip').getByText(/已上傳/).waitFor()
+   await send.click()
+   await page.getByRole('link',{name:/下載 附件限定/}).waitFor()
+   await page.setViewportSize({width:1440,height:900})
+   await page.getByRole('button',{name:'匯出對話'}).click()
+   await page.getByText(/JSON 只含附件資訊/).waitFor()
+   const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'下載 JSON'}).click()])
+   const exported=JSON.parse(await readFile(await download.path(),'utf8'))
+   const files=exported.messages.find(m=>m.body==='讀書會資料').attachments
+   assert.deepEqual(files.map(f=>f.name),['筆記.md','封面.webp'])
+   for(const file of files)assert.deepEqual(Object.keys(file).sort(),['id','mime','name','size'])
+
 
    await page.goto(base+'/admin')
    await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'登出'}).click()])

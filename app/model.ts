@@ -162,7 +162,7 @@ export function unanswered(items:Msg[], room?:Pick<Room,'id'|'latest'>) {
 }
 export const replyWaitMs = 5000
 export const replyDue = (m:Msg, now:number) => now >= m.sent + replyWaitMs
-export const retryRequest = (m:Msg) => ({room:m.room,text:m.body,key:m.event.slice('user:'.length)})
+export const retryRequest = (m:Msg) => ({room:m.room,text:m.body,key:m.event.slice('user:'.length),...(m.attachments?.length?{attachments:m.attachments.map(f=>f.id)}:{})})
 
 export function lastRelay(messages:Msg[], room?:Room){
   if(!room?.total||!room.steps)return []
@@ -257,7 +257,7 @@ export function sampleStats(values:number[]){
 // keep a quoted @Dot from being mistaken for a new request to notify a subscriber.
 export type Quoted = {author:string;id:number;excerpt:string}
 export function quotedMessage(m:Msg):Quoted{
-  const line=m.body.replaceAll('@','＠').replace(/\s+/g,' ').trim()
+  const line=(m.body||m.attachments?.map(f=>f.name).join('、')||'').replaceAll('@','＠').replace(/\s+/g,' ').trim()
   const head=Array.from(line).slice(0,150).join('')
   return {author:m.seatName?m.author:speaker(m),id:m.id,excerpt:head+(line===head?'':'…')}
 }

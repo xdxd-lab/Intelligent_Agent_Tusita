@@ -117,11 +117,11 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
       if(typeof args.data!=='string'||args.data.length>699052)throw new InputError('請提供 512 KiB 以內檔案的 base64')
       const bytes=Buffer.from(args.data,'base64')
       if(bytes.length>mcpLimit||bytes.toString('base64')!==args.data)throw new InputError('請提供 512 KiB 以內檔案的 base64')
-      return result(await saveFile(db,{owner:grant.family,guard:grant.writeGuard()},args.name,bytes))
+      return result(await saveFile(db,{owner:grant.fileOwner,guard:grant.writeGuard()},args.name,bytes))
     }
     if(grant&&params.name==='read_attachment'){
       only(args,'id')
-      const {file,bytes}=await readFile(db,{owner:grant.family,guard:grant.readGuard()},clean(args.id,36),mcpLimit)
+      const {file,bytes}=await readFile(db,{owner:grant.fileOwner,guard:grant.readGuard()},clean(args.id,36),mcpLimit)
       if(!await grant.valid())return challenge(request)
       if(file.mime==='text/plain')return ok({content:[{type:'text',text:bytes.toString('utf8')}]})
       const data=bytes.toString('base64')
@@ -164,7 +164,7 @@ export async function rpc(db:D1Database, request:Request, raw:Record<string,unkn
       const eventId = (grant?'seat:':'mcp:')+await hash(JSON.stringify([owner, room, clean(args.request_id,120)]))
       if(grant&&(args.run!==undefined||args.reply_to!==undefined)){
         if(typeof args.run!=='number'||typeof args.reply_to!=='number')throw new InputError('請提供 run 與 reply_to，不要改用一般發言重送')
-        const {message,duplicate}=await answerTurn(db,room,owner,args.text,eventId,cursor(args.run,1),cursor(args.reply_to,1),grant.writeGuard(),ids,grant.family)
+        const {message,duplicate}=await answerTurn(db,room,owner,args.text,eventId,cursor(args.run,1),cursor(args.reply_to,1),grant.writeGuard(),ids,grant.fileOwner)
         if(env&&!duplicate)ctx?.waitUntil(drain(env,message.id))
         return result({id:message.id,duplicate})
       }

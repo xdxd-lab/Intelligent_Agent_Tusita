@@ -28,9 +28,14 @@ export async function saveFile(db:D1Database,{owner,guard}:Access,filename:unkno
   if(typeof filename!=='string'||!filename.trim()||filename.length>120||/[\p{C}\\/]/u.test(filename))
     throw new InputError('請使用不超過 120 字的檔名')
   const name=filename.trim(),mime=sniff(name,bytes),id=crypto.randomUUID(),size=bytes.length
+  // Private reads use the grant family. The unpublished quota spans all grants of the seat.
+  const uploader=owner.split(':')[0]
+  const pending=`(SELECT count(*)<16 AND coalesce(sum(size),0)+?<=33554432 FROM attachments
+    WHERE message IS NULL AND (owner=? OR owner GLOB ?))`
+  const quotaArgs=[size,uploader,uploader+':*']
   const statements=[db.prepare(`INSERT INTO attachments(id,owner,name,mime,size,created)
-    SELECT ?,?,?,?,?,? WHERE (${guard.sql}) AND (SELECT coalesce(sum(size),0) FROM attachments)+?<=134217728`)
-    .bind(id,owner,name,mime,size,Date.now(),...guard.args,size)]
+    SELECT ?,?,?,?,?,? WHERE (${guard.sql}) AND (SELECT coalesce(sum(size),0) FROM attachments)+?<=134217728 AND ${pending}`)
+    .bind(id,owner,name,mime,size,Date.now(),...guard.args,size,...quotaArgs)]
   for(let start=0;start<size;start+=chunk){
     const data=Buffer.from(bytes.subarray(start,start+chunk)).toString('base64')
     statements.push(db.prepare('INSERT INTO attachment_chunks(file,part,data) SELECT id,?,? FROM attachments WHERE id=?')
@@ -39,7 +44,9 @@ export async function saveFile(db:D1Database,{owner,guard}:Access,filename:unkno
   const [saved]=await db.batch(statements)
   if(!saved.meta.changes){
     if(!await db.prepare('SELECT 1 WHERE '+guard.sql).bind(...guard.args).first())throw new InputError('授權已失效',401)
-    throw new InputError('全站附件已達 128 MiB 上限',413)
+    if(await db.prepare('SELECT 1 WHERE (SELECT coalesce(sum(size),0) FROM attachments)+?>134217728').bind(size).first())
+      throw new InputError('全站附件容量不足，總上限為 128 MiB',413)
+    throw new InputError('每人未發布附件上限為 16 個、合計 32 MiB，請先移除或發布附件',413)
   }
   return {id,name,mime,size}
 }
@@ -65,6 +72,12 @@ export async function attachmentApi(db:D1Database,request:Request,session:string
     const bytes=await readBytes(request,maxFile)
     const file=await saveFile(db,adminAccess(session),new URL(request.url).searchParams.get('name'),bytes)
     return Response.json(file,{status:201,headers:{'Cache-Control':'no-store'}})
+  }
+  if(request.method==='DELETE'){
+    const {owner,guard}=adminAccess(session)
+    await db.prepare(`DELETE FROM attachments WHERE id=? AND owner=? AND message IS NULL AND ${guard.sql}`)
+      .bind(id,owner,...guard.args).run()
+    return new Response(null,{status:204})
   }
   const {file,bytes}=await readFile(db,adminAccess(session),id)
   const disposition=file.mime.startsWith('image/')?'inline':'attachment'
