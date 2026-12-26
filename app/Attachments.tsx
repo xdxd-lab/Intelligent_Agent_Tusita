@@ -136,7 +136,9 @@ export function useUploads(room:string,enabled:boolean,busy:boolean,notify:Notif
       onChange={e=>{add(Array.from(e.target.files??[]));e.target.value=''}}/>
     <IconButton label="加入附件" disabled={busy||list.length>=4} onClick={()=>picker.current?.click()}><Paperclip/></IconButton>
   </>
-  return {tray,button,add,ids:list.flatMap(item=>item.saved?[item.saved.id]:[]),
+  const queued=Object.values(queues).flat()
+  const uploading=queued.filter(item=>!item.saved&&!item.error).length
+  return {tray,button,add,uploading,files:queued.length-uploading,ids:list.flatMap(item=>item.saved?[item.saved.id]:[]),
     pending:list.some(item=>!item.saved),clear:()=>update([]),
     rooms:Object.keys(queues).filter(id=>queues[id].length)}
 }

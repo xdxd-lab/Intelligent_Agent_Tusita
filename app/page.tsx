@@ -3,22 +3,23 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import {
   Menu, Search, Keyboard, ChevronDown, FileDown, PanelRightOpen, PanelRightClose, Download,
   Radio, SlidersHorizontal, Plus, Plug, Activity, MessageCircle, UsersRound,
-  WifiOff, Palette, CircleHelp, Settings2
+  RefreshCw, WifiOff, Palette, CircleHelp, Settings2
 } from 'lucide-react'
 import { Avatar, Dialog, IconButton, RoomIcon, type Notice } from './Elements'
 import { Composer, type Writer } from './Composer'
 import { BotUsage, StatusSettings } from './StatusLine'
+import { ConfirmUpdate, UpdateNotice } from './UpdateNotice'
 import { Thread, MessageInfo } from './Thread'
 import { Panel, Result, TestHint, Network, type Tuning } from './Panel'
 import { Sidebar, Shortcuts, Members, Preferences, ExportRoom, NewRoom, Switcher, Connect } from './Navigation'
 import { useSpace, usePing } from './useSpace'
-import { wakeStatus, api, bots, botUsage, defaults, isOnline, loadStatus, saveStatus, statusRows, stored, persist, type Modal, type Msg, type Prefs } from './model'
+import { hasUnsent, nothingUnsent, ownBuild, updateReady, wakeStatus, api, bots, botUsage, defaults, isOnline, loadStatus, saveStatus, statusRows, stored, persist, type Modal, type Msg, type Prefs } from './model'
 
 const titles={
   status:['狀態列設定',Settings2],
   shortcuts:['鍵盤快速鍵',Keyboard],new:['新增聊天室',Plus],switch:['尋找聊天室',Search],mcp:['連接 Dot',Plug],
   preferences:['外觀設定',Palette],export:['匯出對話',FileDown],members:['房間裡的 Bot',UsersRound],
-  help:['接力傳訊說明',CircleHelp],network:['連線詳情',Activity],result:['測試詳情',Radio],message:['訊息詳情',MessageCircle]
+  help:['接力傳訊說明',CircleHelp],network:['連線詳情',Activity],result:['測試詳情',Radio],message:['訊息詳情',MessageCircle],update:['重新整理前請確認',RefreshCw]
 } as const
 
 type Layer=Modal|'left'|'right'
@@ -46,7 +47,8 @@ function useCompactScreen(){
 
 export default function Page(){
   const [id,setId]=useState('lobby')
-  const [drafts,setDrafts]=useState<string[]>([])
+  const [unsent,setUnsent]=useState(nothingUnsent)
+  const [dismissed,setDismissed]=useState<unknown>()
   const [stack,setStack]=useState<Layer[]>([])
   const [prefs,setPrefs]=useState<Prefs>(defaults)
   const [slim,setSlim]=useState(false)
@@ -181,6 +183,8 @@ export default function Page(){
     }catch(e){notify((e as Error).message,true)}
     finally{setWorking(false);space.refresh.current()}
   }
+  const drafts=unsent.rooms
+  const reload=()=>location.reload()
   const sidebarProps={space,id,select,open,drafts}
   const rows=dm?statusRows(prefs.status,{transport,ms:ping.ms,room:space.loaded?selected:undefined,running,usage:botUsage(id)}):[]
   const panelProps={space,ping,tuning,setTuning:(value:Tuning)=>setConfigs(all=>({...all,[id]:value})),open,onTest:test,working,dismiss:close}
@@ -199,6 +203,7 @@ export default function Page(){
     help:<TestHint/>,
     network:<Network ping={ping} space={space}/>,
     result:<Result space={space}/>,
+    update:<ConfirmUpdate unsent={unsent} space={space} refresh={reload} close={close}/>,
     message:selectedMsg&&<MessageInfo message={space.log.find(m=>m.id===selectedMsg.id)??selectedMsg} refresh={()=>space.refresh.current()} notify={notify} quote={quote}/>
   }
   const participants=space.seats.filter(s=>s.enabled)
@@ -244,8 +249,10 @@ export default function Page(){
       {transport==='離線'&&space.loaded&&<div role="status" className="offline">
         <WifiOff size={16}/>連線中斷，草稿會留在這個分頁。<button onClick={()=>space.refresh.current()}>重試</button>
       </div>}
+      <UpdateNotice show={transport!=='離線'&&!ping.error&&updateReady(ownBuild,ping.build,dismissed)}
+        refresh={()=>hasUnsent(unsent)?open('update'):reload()} dismiss={()=>setDismissed(ping.build)}/>
       <Thread key={id} id={id} space={space} notify={notify} details={showMessage} members={()=>open('members')} quote={quote} writer={writer} search={search} endSearch={endSearch} jump={jump}/>
-      <Composer id={id} notice={layer?null:notice} space={space} onDrafts={setDrafts} notify={notify} onSent={()=>{setSearch(false);jump.current()}}
+      <Composer id={id} notice={layer?null:notice} space={space} onUnsent={setUnsent} notify={notify} onSent={()=>{setSearch(false);jump.current()}}
         status={dm?{rows,open:()=>open('status')}:undefined}
         connect={()=>open('mcp')} test={togglePanel} result={()=>open('result')} writer={writer}/>
     </main>

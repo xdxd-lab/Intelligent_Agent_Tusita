@@ -4,7 +4,7 @@ import {TurnBar} from './Dialogue'
 import { mentionsDot,namedSeats } from '../lib/mentions'
 import {useEffect, useRef, useState, useLayoutEffect, type ComponentProps, type KeyboardEvent, type MutableRefObject} from 'react'
 import {AtSign, Smile, Zap, Send, LoaderCircle, Play, X, CircleAlert, Radio, Plug, Quote} from 'lucide-react'
-import { api, deliveryError, bots, isOnline, isRun, names, quotedMessage, withQuote, type Msg, type Quoted, type Notifier } from './model'
+import { api, deliveryError, bots, isOnline, isRun, names, quotedMessage, withQuote, type Msg, type Quoted, type Notifier, type Unsent } from './model'
 import type { Space } from './useSpace'
 import { Avatar, IconButton, Toast, type Notice } from './Elements'
 import { StatusButton, StatusLine } from './StatusLine'
@@ -18,10 +18,10 @@ type Draft={text:string;key:string;quote?:Quoted}
 export type Writer=(value:string|Msg)=>void
 type Props={
   notice?:Notice|null;id:string;space:Space;onSent:()=>void;notify:Notifier;test:()=>void;result:()=>void;connect:()=>void
-  writer:MutableRefObject<Writer>;onDrafts:(ids:string[])=>void
+  writer:MutableRefObject<Writer>;onUnsent:(unsent:Unsent)=>void
   status?:ComponentProps<typeof StatusLine>
 }
-export function Composer({id,notice,space,onSent,notify,test,result,connect,writer,onDrafts,status}:Props){
+export function Composer({id,notice,space,onSent,notify,test,result,connect,writer,onUnsent,status}:Props){
   const [limits,setLimits]=useState<Record<string,number>>({})
   const limit=limits[id]??0
   const [drafts,setDrafts]=useState<Record<string,Draft>>({})
@@ -47,8 +47,10 @@ export function Composer({id,notice,space,onSent,notify,test,result,connect,writ
     setErrors(prev=>({...prev,[id]:undefined}))
     setPopup(null)
   })
-  const draftIds=Array.from(new Set([...uploads.rooms,...Object.keys(drafts).filter(key=>drafts[key].quote||drafts[key].text.trim())])).join(',')
-  useEffect(()=>onDrafts(draftIds?draftIds.split(','):[]),[draftIds,onDrafts])
+  const written=Object.keys(drafts).filter(key=>drafts[key].quote||drafts[key].text.trim())
+  const unsent=JSON.stringify({rooms:Array.from(new Set([...uploads.rooms,...written])),drafts:written,
+    files:uploads.files,uploading:uploads.uploading} satisfies Unsent)
+  useEffect(()=>onUnsent(JSON.parse(unsent)),[unsent,onUnsent])
   const online=isOnline(space.transport)
   const quote=drafts[id]?.quote
   const length=withQuote(text,quote).length

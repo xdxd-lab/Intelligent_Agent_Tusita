@@ -205,6 +205,7 @@ export function usePing(){
   const [samples,setSamples]=useState<{at:number;ms:number}[]>([])
   const [measuring,setMeasuring]=useState(false)
   const [error,setError]=useState(false)
+  const [build,setBuild]=useState<unknown>()
   const inFlight=useRef(false)
   const measure=useCallback(async()=>{
     if(inFlight.current)return
@@ -212,8 +213,9 @@ export function usePing(){
     setMeasuring(true)
     const start=performance.now()
     try{
-      await api('ping')
+      const reply=await api<{build?:unknown}>('ping')
       const elapsed=Math.max(1,Math.round(performance.now()-start))
+      setBuild(reply.build)
       const sample={at:Date.now(),ms:elapsed}
       setSamples(p=>[...p.slice(-19),sample])
       setError(false)
@@ -228,6 +230,6 @@ export function usePing(){
     document.addEventListener('visibilitychange',returned)
     return ()=>{clearInterval(i);removeEventListener('online',returned);document.removeEventListener('visibilitychange',returned)}
   },[measure])
-  return {samples,measuring,error,measure,ms:error?undefined:samples.at(-1)?.ms}
+  return {samples,measuring,error,build,measure,ms:error?undefined:samples.at(-1)?.ms}
 }
 export type Ping=ReturnType<typeof usePing>

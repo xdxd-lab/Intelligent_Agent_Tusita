@@ -1,7 +1,12 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {cpSync,mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {buildId} from '../scripts/build-id.mjs'
 import {
-  nextFileCursor, markDeleted, acceptsRooms, clockChanged, api, deliveryError, relayTime, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
+  updateReady, nextFileCursor, markDeleted, acceptsRooms, clockChanged, api, deliveryError, relayTime, unanswered, applySnapshot, prependHistory, asSeconds,clock, date, isOnline, isRun, lastRelay, matchMessage, mergeMessages,
   parseReply, pingPoints, quotedMessage, relayStats, roomError, sampleStats,
   speaker, toTranscript, withQuote, botUsage, defaults, loadStatus, parseStatus, saveStatus, statusRows, statusValue, usageValue
 } from '../app/model.ts'
@@ -259,4 +264,35 @@ test('a second initial snapshot cannot skip deletions, including during a histor
   assert.deepEqual(corrected[0].attachments,[{id:'gone',name:'附件已刪除',mime:'',size:0,deleted:true}])
   assert.equal(corrected[1],stale[1])
   assert.equal(markDeleted(corrected,removed),corrected)
+})
+
+test('an update is offered only for a different, valid and undismissed build',()=>{
+  const [own,next,later]=['a','b','c'].map(c=>c.repeat(16))
+  assert.equal(updateReady(own,next,undefined),true)
+  assert.equal(updateReady(own,own,undefined),false)
+  assert.equal(updateReady(own,next,next),false)
+  assert.equal(updateReady(own,later,next),true)
+  for(const bad of [undefined,null,'',7,{},'dev',own+'a','A'.repeat(16)]){
+    assert.equal(updateReady(own,bad,undefined),false)
+    assert.equal(updateReady(bad,next,undefined),false)
+  }
+})
+test('the build ID depends on the sources, not on where or when they are built',()=>{
+  const root=fileURLToPath(new URL('..',import.meta.url)),copy=mkdtempSync(join(tmpdir(),'tusita-build-'))
+  try{
+    for(const path of ['app','lib','public','worker','package.json','package-lock.json','vite.config.ts'])
+      cpSync(join(root,path),join(copy,path),{recursive:true})
+    const id=buildId(root)
+    assert.match(id,/^[0-9a-f]{16}$/)
+    assert.equal(buildId(copy),id)
+    writeFileSync(join(copy,'app/.DS_Store'),'x')
+    mkdirSync(join(copy,'docs'))
+    writeFileSync(join(copy,'docs/API.md'),'x')
+    assert.equal(buildId(copy),id)
+    writeFileSync(join(copy,'worker/extra.ts'),'')
+    const added=buildId(copy)
+    assert.notEqual(added,id)
+    writeFileSync(join(copy,'worker/extra.ts'),'//')
+    assert.notEqual(buildId(copy),added)
+  }finally{rmSync(copy,{recursive:true,force:true})}
 })

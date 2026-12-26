@@ -1,3 +1,5 @@
+/** Set by vite.config.ts. Tests that load the sources directly have no value. */
+declare const __TUSITA_BUILD__: string | undefined
 declare namespace Cloudflare {
   interface Env {
     DB: D1Database
