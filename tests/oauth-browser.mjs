@@ -89,11 +89,14 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    await screenshot('session-360x780',360,780)
    assert.equal(registration.status,201)
    const client=registration.body.client_id
-   const resource=base+'/mcp',scope='chat.read chat.reply offline_access'
+   const resource=base+'/mcp',scope='chat.read chat.reply'
    const query=new URLSearchParams({client_id:client,redirect_uri:callback,resource,scope,code_challenge_method:'S256',code_challenge:challenge,response_type:'code',state})
    await page.setViewportSize({width:360,height:780})
    await page.goto(base+'/oauth/authorize?'+query)
    assert.equal(await page.title(),'授權 AI 席位 · Tusita')
+   const disclosure=page.getByText(/持續存取.*撤銷.*停用.*30 天未更新/)
+   await disclosure.waitFor()
+   assert.ok((await disclosure.boundingBox()).y<(await page.getByRole('button',{name:'確認授權'}).boundingBox()).y)
    await screenshot('consent-360x780',360,780)
 
    for(const [width,height,label] of [[780,360,'landscape-780x360'],[1440,900,'desktop-1440x900']]){
@@ -123,6 +126,7 @@ test('real browser setup, login, logout, OAuth consent and local callback mock',
    assert.equal(tokenResponse.status,200)
    const token=await tokenResponse.json()
    assert.equal(token.token_type,'Bearer')
+   assert.equal(token.scope,scope)
    assert.ok(token.access_token&&token.refresh_token)
    await page.setViewportSize({width:1440,height:900})
    await page.goto(base+'/')

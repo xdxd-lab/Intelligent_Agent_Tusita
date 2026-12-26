@@ -106,7 +106,8 @@ async function consent(request:Request,env:Cloudflare.Env,q:URLSearchParams,orig
     const fields=['client_id','redirect_uri','resource','scope','code_challenge_method','code_challenge','response_type','state']
       .map(key=>'<input type="hidden" name="'+key+'" value="'+escape(q.get(key)??scope)+'">').join('')
     return page('授權 AI 席位','<p>授權給 '+escape(new URL(c.redirect).hostname)+'，可讀取所有聊天室'+
-      (scope.includes('chat.reply')?'並以此席位發言':'')+'。'+(scope.includes('offline_access')?'允許持續存取，直到撤銷或到期。':'')+
+      (scope.includes('chat.reply')?'並以此席位發言':'')+'。</p>'+
+      '<p>授權後，這個用戶端可持續存取。撤銷授權、停用席位或連續 30 天未更新權杖後，必須重新授權。'+
       '</p><form method="post" action="/oauth/authorize">'+fields+(choices?'<label>選擇席位<select name="seat">'+choices+
       '</select></label><button name="allow" value="yes">確認授權</button>':'<p>請先啟用席位。</p>')+'<button name="allow" value="no">拒絕授權</button></form>',new URL(c.redirect).origin)
   }
@@ -190,15 +191,14 @@ async function exchange(db:D1Database,c:Client,q:URLSearchParams,resource:string
     batch.push(db.prepare(`
       INSERT INTO oauth_tokens(hash,kind,family,seat,generation,client,scope,resource,expires)
       SELECT ?,?,${refresh?'family':'?'},seat,generation,client,scope,resource,?
-      FROM ${table} WHERE hash=? AND claim=? AND (?='access' OR instr(' '||scope||' ',' offline_access ')>0)
-    `).bind(await digest(value),kind,...(refresh?[]:[family]),expires,hash,claim,kind))
+      FROM ${table} WHERE hash=? AND claim=?
+    `).bind(await digest(value),kind,...(refresh?[]:[family]),expires,hash,claim))
   }
   batch.push(db.prepare('SELECT scope FROM '+table+' WHERE hash=? AND claim=?').bind(hash,claim))
   const result=await db.batch<{scope:string}>(batch)
   const scope=result.at(-1)?.results[0]?.scope
   if(!scope)return invalid('invalid_grant')
-  return replyJson({access_token:access,token_type:'Bearer',expires_in:3600,scope,
-    ...(scope.split(' ').includes('offline_access')?{refresh_token:next}:{})})
+  return replyJson({access_token:access,token_type:'Bearer',expires_in:3600,scope,refresh_token:next})
 }
 
 export async function oauth(request:Request,env:Cloudflare.Env):Promise<Response>{
