@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {connect,createServer} from 'node:net'
 import {once} from 'node:events'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {withLocalWorker} from './local-worker.mjs'
@@ -6,6 +7,38 @@ import {withLocalWorker} from './local-worker.mjs'
 const options = {
   config:'dist/server/wrangler.json', database:'DB', files:['drizzle/0000_rooms.sql'],
   ready:async base => (await fetch(base+'/api/ping', {redirect:'error',signal:AbortSignal.timeout(2000)})).ok
+}
+
+// Cut TCP without a WebSocket close frame after a successful snapshot.
+// The Wrangler log check catches a hung request even if HTTP still works.
+async function disconnectProxy(base,room){
+  const upstream=new URL(base)
+  let cut
+  const proxy=createServer(client=>{
+    const server=connect(Number(upstream.port),'127.0.0.1')
+    cut=()=>{client.destroy();server.destroy()}
+    client.on('error',cut).pipe(server)
+    server.on('error',cut).pipe(client)
+  })
+  proxy.listen(0,'127.0.0.1')
+  await once(proxy,'listening')
+  try{
+    for(let i=0;i<4;i++){
+      const socket=new WebSocket('ws://127.0.0.1:'+proxy.address().port+'/api/live')
+      const event=name=>once(socket,name,{signal:AbortSignal.timeout(5000)})
+      await event('open')
+      const reply=event('message')
+      socket.send(JSON.stringify({room}))
+      assert.equal(JSON.parse((await reply)[0].data).room,room)
+      const closed=event('close')
+      socket.send(JSON.stringify({room}))
+      cut()
+      assert.equal((await closed)[0].code,1006)
+    }
+  }finally{
+    cut?.()
+    proxy.close()
+  }
 }
 
 await withLocalWorker(options, async base => {
@@ -27,6 +60,7 @@ await withLocalWorker(options, async base => {
   assert.equal(initial.rooms.length, 6)
   assert.deepEqual(initial.messages, [])
 
+  await disconnectProxy(base,room)
   const ws = new WebSocket(base.replace('http:', 'ws:')+'/api/live')
   const event = name => once(ws,name,{signal:AbortSignal.timeout(5000)})
   try {

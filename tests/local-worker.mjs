@@ -38,12 +38,17 @@ export async function withLocalWorker({config, database, files, vars=[], ready},
   delete env.CLOUDFLARE_API_TOKEN
   delete env.CLOUDFLARE_API_KEY
 
+  let hung=false
   function run(args) {
     // d1 execute only applies SQL to the disposable database and loads no application code.
     const childEnv=args[0]==='dev'?env:{...env,NODE_OPTIONS:''}
     const proc = spawn(process.execPath, [wrangler, ...args], {cwd:root, env:childEnv, stdio:['ignore','pipe','pipe']})
     let output = ''
-    const log = chunk => { output = (output + chunk.toString()).slice(-3000) }
+    const log = chunk => {
+      const next=output+chunk.toString()
+      if(next.includes("Worker's code had hung"))hung=true
+      output=next.slice(-3000)
+    }
     proc.stdout.on('data', log)
     proc.stderr.on('data', log)
     const done = new Promise(resolve => {
@@ -77,6 +82,7 @@ export async function withLocalWorker({config, database, files, vars=[], ready},
     }
     if(!existsSync(marker))throw Error('Missing local Worker outbound policy')
     await check(base)
+    if(hung)throw Error('workerd canceled a hung request')
 
   } finally {
     try {

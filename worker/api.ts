@@ -25,6 +25,13 @@ function live(request:Request, db:D1Database, owner?:string, session?:string) {
   }
   const [client, server] = Object.values(new WebSocketPair())
   server.accept()
+  // On abrupt TCP loss workerd can dispatch close (1006) while our end is
+  // still OPEN. Finish it explicitly, without echoing the reserved code.
+  const finish=()=>{
+    if(server.readyState===WebSocket.OPEN)server.close()
+  }
+  server.addEventListener('close',finish)
+  server.addEventListener('error',finish)
   let busy = false
   server.addEventListener('message', async e => {
     if (typeof e.data !== 'string' || e.data.length > 8192) {
