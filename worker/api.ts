@@ -1,3 +1,4 @@
+import {attachmentApi} from './attachments.ts'
 import {drain} from './events.ts'
 import {namedSeats} from '../lib/mentions.ts'
 import {startTurn,stopTurn,busy,idleRoom,expireTurns} from './turns.ts'
@@ -129,7 +130,9 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
   }
   const credentials = enabled && ['/api/admin/setup','/api/admin/login','/api/admin/logout'].includes(path)
   const managing = enabled && path === '/api/seats'
-  const method = enabled&&path==='/api/dialogue/stop'?'POST':managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
+  const upload=enabled&&path==='/api/attachments'
+  const download=enabled&&path.match(/^\/api\/attachments\/([a-f0-9-]{36})$/)
+  const method = upload?'POST':download?'GET':enabled&&path==='/api/dialogue/stop'?'POST':managing ? (request.method==='GET'?'GET':'POST') : credentials ? 'POST' : methods.get(path)
   if (!method) return json({error:'找不到服務'}, 404)
   if (request.method !== method) return json({error:'請求方法錯誤'}, 405, {Allow:method})
   const source = request.headers.get('origin')
@@ -154,6 +157,7 @@ export async function handleApi(request:Request, env:Cloudflare.Env, ctx:Backgro
       session = await sessionKey(request,db)
       if (!session) return denied()
     }
+    if (session&&(upload||download)) return await attachmentApi(db,request,session,download?download[1]:undefined)
     if (managing) return await manageSeats(request,db)
     if (path === '/api/live') return live(request, db, owner, session)
     if (method === 'POST') {

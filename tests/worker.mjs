@@ -32,7 +32,7 @@ const entry=`
 const mf=offlineWorker({
  modules:[
   {type:'ESModule',path:'entry.js',contents:entry},
-  ...['worker/index.ts','worker/api.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts',
+  ...['worker/index.ts','worker/api.ts','worker/attachments.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts',
       'worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
   {type:'ESModule',path:'package.json',contents:'export default '+source('package.json')},
   {type:'ESModule',path:'worker/vinext/server/fetch-handler',contents:'export default {fetch(){throw Error("Unexpected page request")}}'},
@@ -313,4 +313,9 @@ test('workerd delivers signed turns to four OAuth seats, stops at ten and retrie
  assert.ok((await roster()).every(s=>!s.subscribed))
  await tick()
  assert.equal(await store.prepare('SELECT 1 FROM turn_subscriptions').first(),null)
+})
+
+test('legacy mode does not expose attachments',async()=>{
+ assert.equal((await post('/api/attachments?name=x.txt',{})).status,404)
+ assert.equal((await mf.dispatchFetch(origin+'/api/attachments/'+crypto.randomUUID())).status,404)
 })

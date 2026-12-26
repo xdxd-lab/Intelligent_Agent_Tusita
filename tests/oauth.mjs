@@ -8,10 +8,10 @@ import ts from 'typescript'
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 const compile=path=>ts.transpile(source(path).replace("from '../package.json' with {type:'json'}","from '../package.json'"),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022})
 const origin='https://tusita.test', setupCode=randomUUID(), password=randomUUID()+randomUUID()
-const entry=`import app from './worker/index.ts'; export default {async fetch(req,env){const pending=[];const response=await app.fetch(req,env,{waitUntil(p){pending.push(p)}});await Promise.all(pending);return response}}`
+const entry=`import app from './worker/index.ts'; export default {async fetch(req,env){if(new URL(req.url).pathname==='/tick'){await app.scheduled({},env);return new Response('ok')}const pending=[];const response=await app.fetch(req,env,{waitUntil(p){pending.push(p)}});await Promise.all(pending);return response}}`
 const mf=offlineWorker({modules:[
  {type:'ESModule',path:'entry.js',contents:entry},
- ...['worker/index.ts','worker/api.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
+ ...['worker/index.ts','worker/api.ts','worker/attachments.ts','worker/admin.ts','worker/oauth.ts','worker/seats.ts','worker/turns.ts','worker/events.ts','worker/core.ts','worker/input.ts','worker/mcp.ts','worker/webhooks.ts','lib/mentions.ts'].map(path=>({type:'ESModule',path,contents:compile(path)})),
  {type:'ESModule',path:'package.json',contents:'export default '+source('package.json')},
  {type:'ESModule',path:'worker/vinext/server/fetch-handler',contents:'export default {fetch(){throw Error("Unexpected page request")}}'}
 ],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'oauth-red'},bindings:{TUSITA_ADMIN_LOGIN:'1',TUSITA_SETUP_CODE:setupCode,TUSITA_CALLBACKS:'https://client.invalid/callback'}})
@@ -220,4 +220,44 @@ test('workerd OAuth DCR, seat consent, PKCE, resource binding, rotation and repl
   await db.prepare('UPDATE auth_attempts SET attempts=1000 WHERE bucket=?').bind('/oauth/'+path+':all').run()
   assert.equal((await call('/oauth/'+path,'POST',undefined,{origin})).status,429)
  }
+})
+
+test('workerd authenticated attachment round trips, quota and scheduled orphan cleanup',async()=>{
+ const raw=verifier(),cookie='tusita_session='+raw
+ await db.prepare('INSERT INTO admin_sessions VALUES(?,?)').bind(challenge(raw),Date.now()+60000).run()
+ const upload=(name,data,h={origin,cookie})=>call('/api/attachments?name='+encodeURIComponent(name),'POST',data,h)
+ const read=id=>call('/api/attachments/'+id,'GET',undefined,{cookie})
+ assert.equal((await upload('a.md','ok',{origin})).status,401)
+ assert.equal((await upload('a.txt','ok',{cookie})).status,403)
+ for(const [name,data] of [['a.svg','<svg/>'],['a.html','hi'],['a.txt','<html>'],['a.md','<svg/>'],['a.txt',Buffer.of(255)],['a.csv','a\0'],['a.png','fake'],['a.jpg','%PDF-']]){
+  assert.equal((await upload(name,data)).status,415,name)
+ }
+ assert.equal((await upload('a.txt','')).status,413)
+ assert.equal((await upload('a.txt',Buffer.alloc(4194305))).status,413)
+ const big=Buffer.alloc(4194304,65)
+ big[big.length-1]=66
+ for(const [name,data,mime] of [['測試.txt',big,'text/plain'],['a.png',Buffer.from('89504e470d0a1a0a','hex'),'image/png'],
+  ['a.jpeg',Buffer.of(255,216,255),'image/jpeg'],['a.webp','RIFF....WEBP','image/webp'],['a.pdf','%PDF-1.4','application/pdf'],
+  ['a.json','{}','text/plain'],['a.md','中文','text/plain'],['a.csv','1,2','text/plain']]){
+  const res=await upload(name,data)
+  assert.equal(res.status,201,name)
+  const file=await res.json()
+  assert.deepEqual(file,{id:file.id,name,mime,size:Buffer.byteLength(data)})
+  assert.equal((await call('/api/attachments/'+file.id)).status,401)
+  const result=await read(file.id)
+  assert.equal(result.status,200)
+  assert.equal(result.headers.get('x-content-type-options'),'nosniff')
+  assert.equal(result.headers.get('content-disposition'),(mime.startsWith('image/')?'inline':'attachment')+"; filename*=UTF-8''"+encodeURIComponent(name))
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),Buffer.from(data))
+  await db.prepare("UPDATE attachments SET owner='other',created=0 WHERE id=?").bind(file.id).run()
+  assert.equal((await read(file.id)).status,404)
+ }
+ const keep=await (await upload('keep.txt','hi')).json()
+ await call('/tick')
+ assert.equal((await read(keep.id)).status,200)
+ assert.equal((await db.prepare('SELECT count(*) n FROM attachment_chunks').first()).n,1)
+ await db.prepare("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32) INSERT INTO attachments(id,owner,name,mime,size,created) SELECT 'quota'||i,'you','a.txt','text/plain',4194304,0 FROM n").run()
+ assert.equal((await upload('a.txt','x')).status,413)
+ await call('/tick')
+ assert.equal((await db.prepare('SELECT count(*) n FROM attachment_chunks').first()).n,1)
 })

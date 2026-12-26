@@ -120,3 +120,7 @@ POST 使用 `application/json`，上限 24,000 個 UTF-8 位元組。若請求�
 Worker fetch 無法像試作版鎖定 DNS 解析後的 IP。僅允許受信任的 HTTPS 443 回呼，不跟隨轉址，限時 4.5 秒、回應至多 8192 位元組。`TUSITA_CALLBACK_HOSTS` 預設 `chatgpt.com,.chatgpt.com,.openai.com`，點開頭只含子網域。設定時應只列受信任的服務主機。單行 JSON 診斷不含訊息、憑證或網址。
 
 寫入後由 waitUntil 即送。Worker 的每分鐘 Cron Trigger 會清除逾時工作，並取出到期的 D1 待送列，不需要網頁開著。兩者以同一條件式更新領取 30 秒租約，領取就計次。每次掃描最多 16 筆，每批 4 筆，10 秒後不再開新批次。暫時性錯誤（逾時、網路錯誤、408、429、5xx）可用原事件編號再送，合計最多三次。正常排程下一輪約一分鐘內補送，積壓或平台延遲可能更久。停止或換棒會撤掉舊待送列，已在途的通知仍須核對收件匣。部署時需確認實際環境已啟用排程，本機測試只直接觸發 scheduled。
+
+### 管理者模式附件
+
+先套用 `drizzle/0004_attachments.sql`。登入後同源 POST `/api/attachments?name=檔名`，檔名用 URL 編碼，本文直接送檔案位元組。201 回傳 `{id,name,mime,size}`，size 單位為 byte。GET `/api/attachments/{id}` 需要登入，僅點陣圖 inline，其餘下載。未發布檔限上傳者讀取，排程清除滿 24 小時的未發布檔。單檔 1 byte 至 4 MiB，全站原始檔合計 128 MiB。允許 PNG、JPEG、WebP、PDF、UTF-8 的 txt、md、csv、json。

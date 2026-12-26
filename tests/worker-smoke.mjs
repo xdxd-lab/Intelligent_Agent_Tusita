@@ -79,6 +79,6 @@ await withLocalWorker(options, async base => {
 
 // Keep the legacy smoke on its original schema and separately exercise Wrangler's SQL parser.
 await withLocalWorker({...options,files:[...options.files,'drizzle/0001_seats.sql',
-  'drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','tests/check-dialogue.sql']},async()=>{
-  console.log('Wrangler D1 migrations 0000–0003 and both dialogue triggers passed')
+  'drizzle/0002_dialogue.sql','drizzle/0003_turn_events.sql','drizzle/0004_attachments.sql','tests/check-dialogue.sql']},async()=>{
+  console.log('Wrangler D1 migrations 0000–0004 and both dialogue triggers passed')
 })
