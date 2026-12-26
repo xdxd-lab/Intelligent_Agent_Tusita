@@ -18,6 +18,11 @@
 .turn-stop{padding:6px 12px;border-radius:12px;background:var(--red-soft);color:var(--red)}
 .turn-connect,.seat-settings summary,.seat-copy button{color:var(--link);font-weight:600;cursor:pointer}
 .seat-settings{font-size:.92rem;color:var(--text)}
+.seat-progress{display:grid;text-align:right;line-height:1.5}
+.seat-settings .setup-guide{margin-top:0;background:var(--tint);padding:10px 14px;border-radius:14px}
+.setup-guide ol{padding-left:1.5em;margin:8px 0 2px;line-height:1.55}
+.setup-guide li+li{margin-top:6px}
+.setup-guide li::marker{color:var(--link);font-weight:600}
 .seat-list{border:1px solid var(--edge);border-radius:16px;margin:16px 0}
 .seat-row+.seat-row{border-top:1px solid var(--line)}
 .seat-summary{width:100%;text-align:left;padding:10px 12px;border-radius:14px}
@@ -38,7 +43,7 @@
 .seat-confirm p{margin-bottom:10px}
 .seat-confirm button+button{margin-left:8px}
 .seat-copy{background:var(--tint);border-radius:12px;padding:7px 10px;margin-bottom:14px}
-.seat-copy code{flex:1;min-width:0;font-size:.8rem;user-select:all}
+.seat-copy code{overflow-wrap:anywhere;flex:1;min-width:0;font-size:.8rem;user-select:all}
 .seat-copy button{flex:none;font-size:.82rem}
 .seat-settings details{margin:8px 0 14px}
 .seat-settings details p{user-select:all;padding:10px;background:var(--tint);border-radius:10px;margin-top:8px}

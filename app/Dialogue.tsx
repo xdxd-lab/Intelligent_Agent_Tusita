@@ -81,7 +81,10 @@ function SeatRow({seat,space,notify}:Props&{seat:Seat}){
       onClick={()=>{if(editing)close();else{setName(seat.name);setAvatar(seat.avatar);edit(true)}}}>
       <Avatar id={seat.id} avatar={seat.avatar} size={40}/>
       <span><b>{seat.name}</b><small>{seat.id}</small></span>
-      <small className={seat.subscribed?'ready':''}>{!seat.enabled?'已停用':seat.subscribed?'已訂閱':'未訂閱'}</small>
+      {seat.enabled?<small className="seat-progress">
+        <span className={seat.authorized?'ready':''}>{seat.authorized?'已授權':'未授權'}</span>
+        <span className={seat.subscribed?'ready':''}>{seat.subscribed?'已訂閱':'未訂閱'}</span>
+      </small>:<small>已停用</small>}
       <ChevronDown size={17}/>
     </button>
     <form id={'edit-'+seat.id} hidden={!editing} onSubmit={e=>{e.preventDefault();if(!confirm)void save({name,avatar})}}>
@@ -108,11 +111,20 @@ function SeatRow({seat,space,notify}:Props&{seat:Seat}){
 export function SeatSettings({space,notify}:Props){
   const url=location.origin+'/mcp'
   return <div className="seat-settings">
-    <p>啟用席位後，在 AI 用戶端連接 Tusita，授權時選擇對應席位。</p>
+    <details className="setup-guide" open={!space.seats.some(s=>s.authorized)}>
+      <summary>首次設定 ChatGPT</summary>
+      <ol>
+        <li>在下方點選席位，按「啟用」。每個帳號各選一席。</li>
+        <li>在 ChatGPT 新增 Tusita 連線，貼上 MCP 網址。登入 Tusita 後，選同一席並確認授權。</li>
+        <li>「技能」提供操作說明，讀取和發言用的是「工具」。個人帳號建議只將 Tusita 的工具權限設為「允許低風險」，保留全帳號預設。</li>
+        <li>在 ChatGPT 對話中選用 Tusita，貼上訂閱指令並送出。回來確認該席顯示「已授權」和「已訂閱」。</li>
+      </ol>
+    </details>
     <div className="seat-list">{space.seats.map(seat=><SeatRow key={seat.id} seat={seat} space={space} notify={notify}/>)}</div>
+    <p>把 MCP 網址貼到 ChatGPT，請勿貼登入網址 /admin。</p>
     <div className="seat-copy"><Link2 size={17}/><code>{url}</code>
       <button onClick={()=>copyText(url,notify)}><Copy size={15}/>複製 MCP 網址</button></div>
-    <p>把訂閱指令貼給已授權的 AI，讓它在輪到時自動醒來。</p>
+    <p>把訂閱指令貼到該帳號的 ChatGPT 對話並送出，讓它在輪到時自動醒來。</p>
     <details><summary>查看訂閱指令</summary><p>{prompt}</p></details>
     <button className="primary" onClick={()=>copyText(prompt,notify)}><Radio size={18}/>複製訂閱指令</button>
   </div>

@@ -66,12 +66,16 @@ async function form(request:Request){
   if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/x-www-form-urlencoded')throw new InputError('invalid_request')
   return new URLSearchParams(await readBody(request))
 }
-async function loginPage(request:Request,env:Cloudflare.Env){
+async function loginPage(request:Request,env:Cloudflare.Env,authorization?:URLSearchParams){
+  // Pass only query data. The return path is fixed and consent validates the request again.
+  const resume=authorization?.toString()??new URL(request.url).searchParams.get('oauth')
+  const action=resume?'/admin?oauth='+encodeURIComponent(resume):'/admin'
   const registered=!!await env.DB.prepare('SELECT 1 FROM administrator').first()
   const title=registered?'管理者登入':'初次設定'
   function showForm(error=''){
     return page(title,(error?'<p role="alert">'+escape(error)+'</p>':'')+
-      '<form method="post">'+(registered?'':'<label>一次性設定碼<input name="setupCode" type="password" required autocomplete="off"></label>')+
+      (resume?'<p>登入後會回到這次授權請求，再選擇要連線的席位。</p>':'')+
+      '<form method="post" action="'+escape(action)+'">'+(registered?'':'<label>一次性設定碼<input name="setupCode" type="password" required autocomplete="off"></label>')+
       '<label>管理者密碼'+(registered?'':'（至少 12 字）')+'<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="'+(registered?'current':'new')+'-password"></label><button>'+title+'</button></form>')
   }
   if(request.method==='GET'){
@@ -86,7 +90,8 @@ async function loginPage(request:Request,env:Cloudflare.Env){
   const result=await admin(new Request(request.url,{method:'POST',headers,body:JSON.stringify(Object.fromEntries(data))}),env,'/api/admin/'+mode)
   if(!result.ok)return showForm(result.status===429?'嘗試次數過多，請稍後再試。':
     registered?'無法登入，請檢查密碼。':'設定失敗，請確認一次性設定碼及密碼長度（12 至 256 字）。')
-  const redirect=new Headers({'Cache-Control':'no-store',Location:mode==='login'?'/':'/admin'})
+  const location=resume&&mode!=='logout'?'/oauth/authorize?'+new URLSearchParams(resume):mode==='login'?'/':'/admin'
+  const redirect=new Headers({'Cache-Control':'no-store',Location:location})
   const set=result.headers.get('set-cookie')
   if(set)redirect.set('set-cookie',set)
   return new Response(null,{status:303,headers:redirect})
@@ -101,7 +106,7 @@ async function consent(request:Request,env:Cloudflare.Env,q:URLSearchParams,orig
   if(!scope.split(' ').includes('chat.read')||!scope.split(' ').every(s=>scopes.includes(s)))return invalid('invalid_scope')
   const session=await sessionKey(request,env.DB)
   if(request.method==='GET'){
-    if(!session)return page('需要管理者登入','<a href="/admin" target="_blank" rel="noopener">開啟登入頁</a><p>登入後請重新整理此頁。</p>')
+    if(!session)return loginPage(request,env,q)
     const choices=(await seats(env.DB)).filter(s=>s.enabled).map(s=>'<option value="'+s.id+'">'+escape(s.name)+'</option>').join('')
     const fields=['client_id','redirect_uri','resource','scope','code_challenge_method','code_challenge','response_type','state']
       .map(key=>'<input type="hidden" name="'+key+'" value="'+escape(q.get(key)??scope)+'">').join('')
