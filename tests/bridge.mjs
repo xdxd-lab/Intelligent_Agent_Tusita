@@ -9,6 +9,7 @@ import {test} from 'node:test'
 import {setTimeout as wait} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import ts from 'typescript'
+import {hasEmail} from '../bridge/email.mjs'
 import {offlineWorker} from './offline.mjs'
 
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
@@ -139,6 +140,18 @@ cookie=(await api('/api/admin/login',{password})).headers.get('set-cookie').spli
 await api('/api/seats',{id:'dot1',enabled:true})
 await api('/api/seats',{id:'dot2',name:'小克',enabled:true})
 
+test('replies with an email address are recognized, mentions are not',()=>{
+  for(const text of ['me@example.com','信箱是me.name+x@mail.example.com.tw。','ME＠EXAMPLE．COM','ｍｅ＠ｅｘａｍｐｌｅ．ｃｏｍ','me﹫example.com',
+    'me @ example.com','me @example.com','me@ example.com','me　＠　example.com','me @ example . com','me@example. com','me@example 。com',
+    'me @ example . io','me\u200b@example\u200b.com','<mailto:me@example.com>','me@example.com是我的','@Dot 1 me@example.com'])
+    assert.equal(hasEmail(text),true,text)
+  for(const text of ['@Dot 1','＠Dot 1','好 @Dot 1','OK @Dot 1','OK@Dot 1','OK ＠Dot 1。','OK @Dot. Next','OK @Dot, see example.com','OK @Dot…Next','OK @Dot。Next',
+    'v0.3 @Claude 5.6 請接','OK @GPT-5.6 請接','OK @小克.','OK\n@Dot 1','OK @Dot 1.5','react@18.2.0','react@latest. Then','meet @ noon. Then','example.com'])
+    assert.equal(hasEmail(text),false,text)
+  assert.equal(hasEmail('OK @GPT.mini 請接',['GPT.mini']),false)
+  assert.equal(hasEmail('OK @GPT.mini me@example.com',['GPT.mini']),true)
+})
+
 test('local Claude Code seat signs in, wakes, replies once and recovers',{timeout:90000},async()=>{
   const early=claude()
   const hello=await early.open()
@@ -240,6 +253,14 @@ test('local Claude Code seat signs in, wakes, replies once and recovers',{timeou
   const strict=await seat.read()
   await fetch(site+'/down')
   for(const text of ['長'.repeat(2001),' \n '])assert.match((await seat.answer(strict.工作編號,text)).text,/2000 字/)
+  const kept=(await replies()).length
+  for(const text of ['寫信到 private@example.com','寫信到 private ＠ example．com']){
+    const refused=await seat.answer(strict.工作編號,text)
+    assert.equal(refused.isError,true)
+    assert.match(refused.text,/電子郵件地址，沒有送出/)
+    assert.doesNotMatch(refused.text+seat.run.err,/private|example/)
+  }
+  assert.equal((await replies()).length,kept)
   assert.match((await seat.answer(strict.工作編號,'短')).text,/尚未確認/)
   assert.match((await seat.answer(strict.工作編號,'短')).text,/已送出/)
 

@@ -1,4 +1,5 @@
 import {setTimeout as wait} from 'node:timers/promises'
+import {hasEmail} from './email.mjs'
 import {load,lock} from './store.mjs'
 import {LoginNeeded,Rejected,Site,Unavailable} from './site.mjs'
 
@@ -133,6 +134,8 @@ export class Seat{
     if(serial!==turn.serial)throw new Rejected('工作編號不符，回覆沒有送出。請重新呼叫 read_turn，依最新內容回覆。')
     // The site rejects such text. Kept as unconfirmed, it would block every later reply to this job.
     if(!text.trim()||text.length>2000||text.includes('\0'))throw new Rejected('回覆須為 1 至 2000 字的文字，請修改後再送出。')
+    if(hasEmail(text,turn.job.names))
+      throw new Rejected('回覆含有電子郵件地址，沒有送出。請移除整個地址後再送出，不要改用其他寫法。如果是點名，請在名稱後加一個空格。')
     this.#sending=true
     const {room_id,run,reply_to,request_id}=turn.job
     // An unconfirmed reply may already be public. Only the same text can be confirmed.
